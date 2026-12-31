@@ -1,11 +1,11 @@
-## Vercel + Supabase + Sign-in Setup
+﻿## Vercel + Supabase + Sign-in Setup
 
 This project now includes:
 
 1. **Vercel deployment** (`vercel.json`)
 2. **Supabase database schema** (`supabase/schema.sql`) — records deployed projects
 3. **Supabase Auth** — email/password sign in / sign up / sign out
-4. **Account management** — profiles, email, password, delete account (`supabase/profiles.sql`)
+4. **Account management** — profile, email, and password updates (`supabase/profiles.sql`). Account deletion requires a trusted server-side admin endpoint and is unavailable in this repository.
 5. **Project recording** — after deploy, save your Vercel URL to Supabase
 
 ---
@@ -70,7 +70,7 @@ vercel
 - Click **Sign in** on the UI overlay to open the auth panel
 - Sign in with email/password (or sign up first)
 - Once signed in, the **Account** button appears
-- Click **Account** to open account settings (profile, email, password, your projects, delete account)
+- Click **Account** to open profile, email, password, and project settings. Account deletion stays unavailable until a trusted server-side admin endpoint exists.
 - Click **Save Project to Supabase** to record your Vercel URL in the `projects` table
 - Click **Sign out** to end the session
 
@@ -119,3 +119,4 @@ vercel --prod
 | `src/account.css` | Account panel styling |
 | `src/accountUI.js` | Account UI event wiring |
 | `index.html` | Updated to include auth + account panels |
+

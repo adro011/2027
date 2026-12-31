@@ -1,4 +1,4 @@
-(() => {
+﻿(() => {
   'use strict';
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -10,6 +10,7 @@
   const canvas = $('#sky');
   const ctx = canvas?.getContext('2d', { alpha: true, desynchronized: true });
   const scenes = [1, 2, 3, 4, 5].map((n) => $(`#scene${n}`)).filter(Boolean);
+  const companion = $('#companion');
   const STORAGE_KEY = 'wishing-sky-2027-wishes-v1';
   const ARCHIVE_PASSCODE = '20272027';
   const MAX_WISH = 220;
@@ -51,13 +52,16 @@
   const lanterns = [];
   const stars = [];
   const shootingStars = [];
+  const lanternSprites = new Map();
+  let lastManualFireworkAt = 0;
+  let lastCompanionReactionAt = 0;
   const sceneFireworkTimes = [0.8, 2.05, 3.25, 4.55, 5.75, 7.0, 8.25, 9.4, 10.4];
   let nextSceneFirework = 0;
 
   const qualityLimits = {
-    eco: Object.freeze({ stars: 64, dust: 22, maxParticles: 130, burst: 24, lanterns: 10 }),
-    balanced: Object.freeze({ stars: 104, dust: 42, maxParticles: 280, burst: 40, lanterns: 18 }),
-    high: Object.freeze({ stars: 150, dust: 64, maxParticles: 460, burst: 62, lanterns: 28 }),
+    eco: Object.freeze({ stars: 72, dust: 24, maxParticles: 160, burst: 28, lanterns: 12 }),
+    balanced: Object.freeze({ stars: 124, dust: 50, maxParticles: 340, burst: 48, lanterns: 20 }),
+    high: Object.freeze({ stars: 180, dust: 76, maxParticles: 560, burst: 72, lanterns: 32 }),
   };
 
   const getTier = () => {
@@ -136,29 +140,34 @@
   }
 
   function drawLantern(x, y, size, opacity = 1, focal = false) {
-    ctx.save();
-    ctx.globalAlpha = opacity;
-    ctx.translate(x, y);
-    const w = size * 0.85;
-    const h = size * 1.12;
-    const glow = focal ? 24 : Math.max(7, size * 0.9);
-    ctx.globalCompositeOperation = 'lighter';
-    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, glow);
-    halo.addColorStop(0, 'rgba(255, 198, 107, .27)');
-    halo.addColorStop(1, 'rgba(255, 174, 70, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath(); ctx.arc(0, 0, glow, 0, Math.PI * 2); ctx.fill();
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.54, -h * 0.56); ctx.quadraticCurveTo(0, -h * 0.72, w * 0.54, -h * 0.56);
-    ctx.lineTo(w * 0.42, h * 0.48); ctx.quadraticCurveTo(0, h * 0.65, -w * 0.42, h * 0.48); ctx.closePath();
-    ctx.fillStyle = 'rgba(255, 191, 94, .8)'; ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 235, 186, .58)'; ctx.lineWidth = 0.7; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-w * 0.36, h * 0.48); ctx.lineTo(0, h * 0.72); ctx.lineTo(w * 0.36, h * 0.48);
-    ctx.strokeStyle = 'rgba(255, 211, 137, .58)'; ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(0, h * 0.34, w * 0.15, h * 0.1, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 245, 202, .86)'; ctx.fill();
-    ctx.restore();
+    const bucket = Math.max(6, Math.round(size / 2) * 2);
+    const key = `${bucket}:${focal ? 1 : 0}`;
+    let sprite = lanternSprites.get(key);
+    if (!sprite) {
+      const glow = focal ? Math.max(24, bucket * 1.15) : Math.max(7, bucket * 0.9);
+      const extent = Math.ceil(glow + bucket * 1.1 + 2);
+      const canvasSprite = document.createElement('canvas');
+      canvasSprite.width = extent * 2; canvasSprite.height = extent * 2;
+      const paint = canvasSprite.getContext('2d');
+      if (!paint) return;
+      paint.translate(extent, extent);
+      paint.globalCompositeOperation = 'lighter';
+      const halo = paint.createRadialGradient(0, 0, 0, 0, 0, glow);
+      halo.addColorStop(0, 'rgba(255, 198, 107, .27)'); halo.addColorStop(1, 'rgba(255, 174, 70, 0)');
+      paint.fillStyle = halo; paint.beginPath(); paint.arc(0, 0, glow, 0, Math.PI * 2); paint.fill();
+      paint.globalCompositeOperation = 'source-over';
+      const w = bucket * 0.85; const h = bucket * 1.12;
+      paint.beginPath(); paint.moveTo(-w * 0.54, -h * 0.56); paint.quadraticCurveTo(0, -h * 0.72, w * 0.54, -h * 0.56);
+      paint.lineTo(w * 0.42, h * 0.48); paint.quadraticCurveTo(0, h * 0.65, -w * 0.42, h * 0.48); paint.closePath();
+      paint.fillStyle = 'rgba(255, 191, 94, .8)'; paint.fill(); paint.strokeStyle = 'rgba(255, 235, 186, .58)'; paint.lineWidth = 0.7; paint.stroke();
+      paint.beginPath(); paint.moveTo(-w * 0.36, h * 0.48); paint.lineTo(0, h * 0.72); paint.lineTo(w * 0.36, h * 0.48);
+      paint.strokeStyle = 'rgba(255, 211, 137, .58)'; paint.stroke();
+      paint.beginPath(); paint.ellipse(0, h * 0.34, w * 0.15, h * 0.1, 0, 0, Math.PI * 2);
+      paint.fillStyle = 'rgba(255, 245, 202, .86)'; paint.fill();
+      sprite = { canvas: canvasSprite, extent };
+      lanternSprites.set(key, sprite);
+    }
+    ctx.save(); ctx.globalAlpha = opacity; ctx.drawImage(sprite.canvas, x - sprite.extent, y - sprite.extent); ctx.restore();
   }
 
   function drawParticle(p) {
@@ -315,8 +324,8 @@
     flash(x, y, kind === 'finale' ? 60 : 34);
     audio.explosion(kind === 'crackle');
     if (kind !== 'crackle') {
-      delayedBursts.push({ x: x + random(-25, 25), y: y + random(-22, 22), due: elapsed + 0.24, color: palette[0], kind: 'crackle' });
-      if (kind === 'finale' || kind === 'willow') delayedBursts.push({ x: x + random(-36, 36), y: y - 26, due: elapsed + 0.53, color: palette[1], kind: 'peony' });
+      if (delayedBursts.length < 72) delayedBursts.push({ x: x + random(-25, 25), y: y + random(-22, 22), due: elapsed + 0.24, color: palette[0], kind: 'crackle' });
+      if ((kind === 'finale' || kind === 'willow') && delayedBursts.length < 72) delayedBursts.push({ x: x + random(-36, 36), y: y - 26, due: elapsed + 0.53, color: palette[1], kind: 'peony' });
       delayedBursts.sort((a, b) => a.due - b.due);
     }
   }
@@ -329,6 +338,7 @@
   }
 
   function launchFirework(kind = 'peony', targetX = random(width * 0.14, width * 0.86), targetY = random(height * 0.16, height * 0.47)) {
+    if (shells.length >= 14) return;
     const color = kind === 'blue' ? '183, 220, 255' : kind === 'silver' ? '232, 239, 255' : kind === 'willow' ? '255, 207, 121' : '255, 198, 107';
     const startX = clamp(targetX + random(-width * 0.2, width * 0.2), 24, width - 24);
     const startY = height + 12;
@@ -350,7 +360,9 @@
     if (Math.random() < 0.88) {
       emitParticle(x + random(-3, 3), y + random(8, 18), { type: 'spark', vx: travelX * 0.09 + random(-24, 24), vy: travelY * 0.08 + random(30, 112), radius: random(0.8, 2.4), life: random(0.45, 1.1), color: '255, 194, 87', opacity: 0.95, glow: true, shape: Math.random() < 0.25 ? 'star' : 'dot' });
     }
-    drawLantern(x, y, f.size * (0.95 + Math.sin(now * 2.2) * 0.035), 1, true);
+    const climbEase = 1 - Math.pow(1 - t, 3);
+    const growth = 0.72 + climbEase * 1.55;
+    drawLantern(x, y, f.size * growth * (0.985 + Math.sin(now * 2.2) * 0.02), 1, true);
     if (f.text && t < 0.7) {
       ctx.save(); ctx.font = '500 13px system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillStyle = `rgba(255, 235, 194, ${Math.min(0.8, (1 - t) * 1.4)})`;
@@ -358,7 +370,9 @@
       ctx.fillText(text, x, y + 42, Math.min(width * 0.72, 430)); ctx.restore();
     }
     if (t >= 1) {
-      spawnAmbientLantern(x, y, f.size * 0.78);
+      spawnAmbientLantern(x, y, f.size * 2.02);
+      spawnAmbientLantern(x - random(28, 54), y + random(8, 20), f.size * 0.42);
+      spawnAmbientLantern(x + random(28, 54), y + random(8, 20), f.size * 0.38);
       burst(x, y, 'ring', '255, 215, 140');
       wishFlight = null;
     }
@@ -423,6 +437,7 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && frameId) { cancelAnimationFrame(frameId); frameId = 0; lastFrame = 0; }
       else if (!document.hidden && !frameId) frameId = requestAnimationFrame(animate);
+      if (document.hidden) audio.suspend(); else audio.resume();
     });
     const onMove = (event) => {
       pointer.x = event.clientX; pointer.y = event.clientY; pointer.active = true;
@@ -452,6 +467,15 @@
     if (index === 4) { finaleTime = 0; nextSceneFirework = 0; }
     else { finaleTime = -1; nextSceneFirework = 0; }
     document.documentElement.dataset.scene = String(index + 1);
+    $$('.story-nav a').forEach((link, linkIndex) => {
+      if (linkIndex === index) link.setAttribute('aria-current', 'step');
+      else link.removeAttribute('aria-current');
+    });
+    if (index === 1) {
+      companion?.classList.add('is-waving');
+      window.setTimeout(() => companion?.classList.remove('is-waving'), 3600);
+    }
+    if (index < 3) companion?.classList.remove('is-looking-up');
   }
 
   if ('IntersectionObserver' in window && scenes.length) {
@@ -477,6 +501,11 @@
     let padOscillators = [];
     let padGain = null;
     let noiseBuffer = null;
+    let windSource = null;
+    let windGain = null;
+    let fxEcho = null;
+    let echoFeedback = null;
+    let echoGain = null;
     let lastEffectAt = 0;
     let masterLevel = 0.74;
     let musicLevel = 0.22;
@@ -496,6 +525,11 @@
         master.gain.value = isSoundEnabled && !muted ? masterLevel : 0;
         musicBus.gain.value = musicLevel; fxBus.gain.value = sfxLevel;
         musicBus.connect(master); fxBus.connect(master); master.connect(audioContext.destination);
+        fxEcho = audioContext.createDelay(0.8); fxEcho.delayTime.value = 0.24;
+        echoFeedback = audioContext.createGain(); echoFeedback.gain.value = 0.12;
+        echoGain = audioContext.createGain(); echoGain.gain.value = 0.16;
+        fxBus.connect(fxEcho); fxEcho.connect(echoGain); echoGain.connect(master);
+        fxEcho.connect(echoFeedback); echoFeedback.connect(fxEcho);
         padGain = audioContext.createGain(); padGain.gain.value = 0.0001; padGain.connect(musicBus);
         const chord = padChords[sceneIndex] || padChords[0];
         chord.forEach((frequency, index) => {
@@ -508,6 +542,22 @@
         noiseBuffer = audioContext.createBuffer(1, length, audioContext.sampleRate);
         const channel = noiseBuffer.getChannelData(0);
         for (let i = 0; i < length; i += 1) channel[i] = (Math.random() * 2 - 1) * (1 - i / length);
+        const ambienceLength = Math.floor(audioContext.sampleRate * 2);
+        const ambienceBuffer = audioContext.createBuffer(1, ambienceLength, audioContext.sampleRate);
+        const ambience = ambienceBuffer.getChannelData(0);
+        for (let i = 0; i < ambienceLength; i += 1) {
+          const phase = i / ambienceLength;
+          const fade = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+          ambience[i] = (Math.random() * 2 - 1) * fade * 0.12;
+        }
+        windSource = audioContext.createBufferSource();
+        windSource.buffer = ambienceBuffer;
+        windSource.loop = true;
+        const windFilter = audioContext.createBiquadFilter();
+        windFilter.type = 'lowpass'; windFilter.frequency.value = 520; windFilter.Q.value = 0.45;
+        windGain = audioContext.createGain(); windGain.gain.value = 0.08;
+        windSource.connect(windFilter); windFilter.connect(windGain); windGain.connect(musicBus);
+        windSource.start();
         return true;
       } catch (error) {
         console.warn('Sound could not be started.', error);
@@ -536,11 +586,11 @@
       osc.onended = () => { osc.disconnect(); gain.disconnect(); panner?.disconnect(); };
     }
 
-    function noise(volume = 0.12, duration = 0.16, cutoff = 1800) {
+    function noise(volume = 0.12, duration = 0.16, cutoff = 1800, filterType = 'highpass') {
       if (!isSoundEnabled || !ensure() || !noiseBuffer) return;
       const now = audioContext.currentTime;
       const source = audioContext.createBufferSource(); source.buffer = noiseBuffer;
-      const filter = audioContext.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = cutoff;
+      const filter = audioContext.createBiquadFilter(); filter.type = filterType; filter.frequency.value = cutoff;
       const gain = audioContext.createGain(); gain.gain.setValueAtTime(volume, now); gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
       source.connect(filter); filter.connect(gain); gain.connect(fxBus); source.start(now); source.stop(now + duration);
       source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
@@ -580,6 +630,7 @@
         const chord = padChords[index] || padChords[0]; const now = audioContext.currentTime;
         padOscillators.forEach((osc, i) => osc.frequency.setTargetAtTime(chord[i], now, 1.8));
         padGain.gain.setTargetAtTime(index === 4 ? 0.07 : index === 3 ? 0.046 : 0.028, now, 2.4);
+        windGain?.gain.setTargetAtTime(index === 4 ? 0.045 : index === 2 ? 0.085 : 0.12, now, 2.5);
         musicBus.gain.setTargetAtTime(musicLevel * (index === 4 ? 1.28 : 1), now, 2);
       },
       chime() {
@@ -587,21 +638,23 @@
         tone(523.25, 0.62, { volume: 0.045, type: 'sine', pan: random(-0.25, 0.25) });
         window.setTimeout(() => tone(783.99, 0.52, { volume: 0.025, type: 'sine', pan: random(-0.25, 0.25) }), 85);
       },
-      ignition() { tone(132, 0.58, { endFrequency: 520, volume: 0.09, type: 'sine' }); noise(0.055, 0.12, 2400); },
-      launch() { tone(104, 0.76, { endFrequency: 330, volume: 0.055, type: 'sawtooth' }); },
+      ignition() { tone(145, 0.72, { endFrequency: 430, volume: 0.05, type: 'sine' }); noise(0.035, 0.2, 1750); },
+      launch() { noise(0.026, 0.62, 520, 'lowpass'); tone(82, 0.74, { endFrequency: 248, volume: 0.038, type: 'sine' }); },
       explosion(crackle = false) {
         if (!isSoundEnabled || !ensure()) return;
         if (crackle) { noise(0.034, 0.075, 2200); tone(780 + random(0, 700), 0.11, { volume: 0.018, type: 'square', pan: random(-0.75, 0.75) }); return; }
-        noise(0.115, 0.3, 420);
-        tone(58 + random(0, 18), 0.4, { endFrequency: 34, volume: 0.05, type: 'sine' });
+        noise(0.065, 0.42, 720, 'lowpass');
+        tone(54 + random(0, 12), 0.48, { endFrequency: 32, volume: 0.036, type: 'sine' });
       },
-      release() { tone(196, 1.25, { endFrequency: 880, volume: 0.065, type: 'sine' }); window.setTimeout(() => tone(587.33, 0.8, { volume: 0.025 }), 260); },
+      release() { tone(174.61, 1.45, { endFrequency: 698.46, volume: 0.045, type: 'sine' }); window.setTimeout(() => tone(523.25, 0.9, { volume: 0.022 }), 280); },
       volume(bus, value) { setLevel(bus, value); },
       mute(on) {
         muted = on;
         if (master && audioContext) master.gain.setTargetAtTime(isSoundEnabled && !muted ? masterLevel : 0, audioContext.currentTime, 0.12);
       },
-      close() { audioContext?.close().catch(() => {}); audioContext = null; master = null; musicBus = null; fxBus = null; padOscillators = []; padGain = null; isSoundEnabled = false; },
+      suspend() { if (audioContext?.state === 'running') audioContext.suspend().catch(() => {}); },
+      resume() { if (isSoundEnabled && audioContext?.state === 'suspended') audioContext.resume().catch(() => {}); },
+      close() { windSource?.stop(); audioContext?.close().catch(() => {}); audioContext = null; master = null; musicBus = null; fxBus = null; padOscillators = []; padGain = null; windSource = null; windGain = null; fxEcho = null; echoFeedback = null; echoGain = null; isSoundEnabled = false; },
     };
   })();
 
@@ -681,6 +734,12 @@
     if (wishText.value !== value) wishText.value = value;
     if (wishCount) { wishCount.textContent = `${value.length} / ${MAX_WISH}`; wishCount.classList.toggle('is-near-limit', value.length >= MAX_WISH - 20); }
     const hasText = value.trim().length > 0;
+    const reactionTime = performance.now();
+    if (hasText && reactionTime - lastCompanionReactionAt > 520) {
+      lastCompanionReactionAt = reactionTime;
+      companion?.classList.add('is-excited');
+      window.setTimeout(() => companion?.classList.remove('is-excited'), 1350);
+    }
     const reaction = $('#companionReaction');
     if (reaction) {
       const length = value.trim().length;
@@ -703,19 +762,21 @@
 
   function readSavedWishes() {
     try {
+      archiveStorageError = '';
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return [];
       const data = JSON.parse(raw);
       return Array.isArray(data) ? data.filter((item) => item && typeof item.id === 'string' && typeof item.text === 'string') : [];
     } catch (error) {
+      archiveStorageError = 'This browser could not read its local wish archive.';
       console.warn('Could not read the local wish archive.', error);
       return [];
     }
   }
 
   function persistWishes(list) {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); return true; }
-    catch (error) { console.warn('Could not save the local wish archive.', error); return false; }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); archiveStorageError = ''; return true; }
+    catch (error) { archiveStorageError = 'This browser could not update its local wish archive.'; console.warn('Could not save the local wish archive.', error); return false; }
   }
 
   function beginFlight(text) {
@@ -748,6 +809,7 @@
     if (wishEcho) wishEcho.textContent = `“${text}”`;
     const reaction = $('#companionReaction');
     if (reaction) reaction.textContent = 'There it goes. I’ll keep a little light on for it.';
+    companion?.classList.add('is-excited', 'is-looking-up');
     previewLantern?.classList.add('is-releasing');
     const item = { id: (window.crypto?.randomUUID?.() || `${now}-${Math.random().toString(36).slice(2)}`), text, category: wishCategory?.value || 'other', createdAt: new Date(now).toISOString() };
     const saved = readSavedWishes();
@@ -768,6 +830,9 @@
   updateWishPreview();
 
   $('#fireworkButton')?.addEventListener('click', () => {
+    const now = performance.now();
+    if (now - lastManualFireworkAt < 420) return;
+    lastManualFireworkAt = now;
     const kinds = ['peony', 'willow', 'silver', 'blue', 'ring'];
     launchFirework(kinds[(Math.random() * kinds.length) | 0], random(width * 0.16, width * 0.84), random(height * 0.14, height * 0.46));
     if (Math.random() > 0.52) window.setTimeout(() => launchFirework('crackle', random(width * 0.2, width * 0.82), random(height * 0.18, height * 0.42)), 280);
@@ -786,6 +851,7 @@
   const archiveList = $('#archiveList');
   const archiveCount = $('#archiveCount');
   let archiveUnlocked = false;
+  let archiveStorageError = '';
 
   function showDialog(dialog) {
     if (!dialog) return;
@@ -827,6 +893,7 @@
     }
   }
   $('#archiveUnlock')?.addEventListener('click', unlockArchive);
+  $('#archiveRefresh')?.addEventListener('click', () => { if (archiveUnlocked) renderArchive(); });
   archivePass?.addEventListener('input', () => { archivePass.removeAttribute('aria-invalid'); if (gateStatus) gateStatus.textContent = ''; });
   archivePass?.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); unlockArchive(); } });
 
@@ -866,6 +933,11 @@
     const all = readSavedWishes().sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
     const matched = all.filter((item) => `${item.text} ${item.category}`.toLocaleLowerCase().includes(query));
     archiveList.replaceChildren();
+    if (archiveStorageError) {
+      if (archiveCount) archiveCount.textContent = 'Archive unavailable';
+      archiveList.append(archiveMessage(archiveStorageError));
+      return;
+    }
     if (archiveCount) archiveCount.textContent = query ? `${matched.length} of ${all.length} wishes` : `${all.length} ${all.length === 1 ? 'wish' : 'wishes'}`;
     if (!all.length) {
       archiveList.append(archiveMessage('No wishes are saved on this device yet.')); return;
@@ -898,3 +970,5 @@
     audio.close();
   }, { once: true });
 })();
+
+
