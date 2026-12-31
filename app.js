@@ -28,7 +28,6 @@
   let frameId = 0;
   let lastFrame = 0;
   let elapsed = 0;
-  let frameSample = 0;
   let measuredFrames = 0;
   let measuredSeconds = 0;
   let slowWindows = 0;
@@ -36,7 +35,6 @@
   let quality = 'high';
   let sceneIndex = 0;
   let finaleTime = -1;
-  let finaleStage = 0;
   let wishFlight = null;
   let submitted = false;
   let recentSubmission = '';
@@ -44,7 +42,6 @@
   let pointer = { x: -1000, y: -1000, active: false, down: false };
   let targetParallax = { x: 0, y: 0 };
   let parallax = { x: 0, y: 0 };
-  let lastAudioScene = -1;
   let isSoundEnabled = false;
 
   const particles = [];
@@ -57,6 +54,12 @@
   const sceneFireworkTimes = [0.8, 2.05, 3.25, 4.55, 5.75, 7.0, 8.25, 9.4, 10.4];
   let nextSceneFirework = 0;
 
+  const qualityLimits = {
+    eco: Object.freeze({ stars: 64, dust: 22, maxParticles: 130, burst: 24, lanterns: 10 }),
+    balanced: Object.freeze({ stars: 104, dust: 42, maxParticles: 280, burst: 40, lanterns: 18 }),
+    high: Object.freeze({ stars: 150, dust: 64, maxParticles: 460, burst: 62, lanterns: 28 }),
+  };
+
   const getTier = () => {
     const memory = navigator.deviceMemory || 4;
     const cores = navigator.hardwareConcurrency || 4;
@@ -66,11 +69,7 @@
   };
   quality = getTier();
 
-  function limits() {
-    if (quality === 'eco') return { stars: 64, dust: 22, maxParticles: 130, burst: 24, lanterns: 10 };
-    if (quality === 'balanced') return { stars: 104, dust: 42, maxParticles: 280, burst: 40, lanterns: 18 };
-    return { stars: 150, dust: 64, maxParticles: 460, burst: 62, lanterns: 28 };
-  }
+  const limits = () => qualityLimits[quality];
 
   function resizeCanvas() {
     if (!canvas || !ctx) return;
@@ -95,7 +94,7 @@
       const p = takeParticle();
       p.type = 'dust'; p.x = Math.random() * width; p.y = Math.random() * height;
       p.vx = random(-5, 5); p.vy = random(-10, -1); p.ax = 0; p.ay = -0.5;
-      p.radius = random(0.6, 1.7); p.opacity = random(0.08, 0.34); p.life = random(8, 18); p.age = random(0, 8);
+      p.mass = random(0.65, 1.5); p.radius = random(0.6, 1.7); p.opacity = random(0.08, 0.34); p.life = random(8, 18); p.age = random(0, 8);
       p.drag = 0.993; p.rotation = 0; p.spin = 0; p.color = '255, 203, 112'; p.glow = false;
       particles.push(p);
     }
@@ -121,7 +120,7 @@
     const speed = options.speed ?? random(20, 90);
     p.type = options.type || 'spark'; p.x = x; p.y = y;
     p.vx = options.vx ?? Math.cos(angle) * speed; p.vy = options.vy ?? Math.sin(angle) * speed;
-    p.ax = options.ax ?? 0; p.ay = options.ay ?? (options.type === 'ember' ? 42 : 14);
+    p.ax = options.ax ?? 0; p.ay = options.ay ?? (options.type === 'ember' ? 42 : 14); p.mass = options.mass ?? random(0.55, 1.45);
     p.radius = options.radius ?? random(0.7, 2.2); p.opacity = options.opacity ?? 0.92;
     p.life = options.life ?? random(0.45, 1.25); p.age = 0; p.drag = options.drag ?? 0.985;
     p.rotation = options.rotation ?? angle; p.spin = options.spin ?? random(-2, 2);
@@ -170,6 +169,10 @@
     ctx.globalAlpha = alpha;
     ctx.fillStyle = `rgba(${p.color}, ${alpha})`;
     ctx.strokeStyle = `rgba(${p.color}, ${alpha})`;
+    if (p.glow && quality !== 'eco') {
+      ctx.shadowBlur = Math.min(5, p.radius * 2.2);
+      ctx.shadowColor = `rgba(${p.color}, ${alpha})`;
+    }
     if (p.type === 'ember' || p.shape === 'streak') {
       ctx.lineWidth = Math.max(0.5, p.radius * 0.68);
       ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045); ctx.stroke();
@@ -183,6 +186,8 @@
     } else {
       ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill();
     }
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
   }
 
   function drawSky(now) {
@@ -226,15 +231,21 @@
       if (p.type !== 'dust') {
         p.age += frameDelta;
         if (p.age >= p.life) { recycleParticle(i); continue; }
-        p.vx = (p.vx + p.ax * frameDelta) * p.drag;
-        p.vy = (p.vy + p.ay * frameDelta) * p.drag;
+        p.vx = (p.vx + p.ax / p.mass * frameDelta) * p.drag;
+        p.vy = (p.vy + p.ay / p.mass * frameDelta) * p.drag;
         p.x += p.vx * frameDelta; p.y += p.vy * frameDelta;
         p.rotation += p.spin * frameDelta;
       } else {
         if (reducedMotion) { drawParticle(p); continue; }
         p.age += frameDelta;
-        p.vx += (Math.sin(now * 0.22 + p.y) * 1.2 + (pointer.active && !coarsePointer ? (p.x - pointer.x) / 250 : 0)) * frameDelta;
-        p.vy += p.ay * frameDelta;
+        let repulsionX = 0;
+        let repulsionY = 0;
+        if (pointer.active && !coarsePointer) {
+          const dx = p.x - pointer.x; const dy = p.y - pointer.y; const distance = Math.hypot(dx, dy);
+          if (distance > 0 && distance < 76) { const force = (1 - distance / 76) * 34 / p.mass; repulsionX = dx / distance * force; repulsionY = dy / distance * force; }
+        }
+        p.vx += (Math.sin(now * 0.22 + p.y) * 1.2 + repulsionX) * frameDelta;
+        p.vy += (-0.5 + repulsionY) * frameDelta;
         p.x += p.vx * frameDelta; p.y += p.vy * frameDelta;
         if (p.x < -8) p.x = width + 8; if (p.x > width + 8) p.x = -8;
         if (p.y < -8) { p.y = height + 8; p.x = Math.random() * width; }
@@ -334,8 +345,10 @@
     const one = 1 - t;
     const x = one * one * f.startX + 2 * one * t * f.controlX + t * t * f.endX;
     const y = one * one * f.startY + 2 * one * t * f.controlY + t * t * f.endY;
+    const travelX = (2 * one * (f.controlX - f.startX) + 2 * t * (f.endX - f.controlX)) / f.duration;
+    const travelY = (2 * one * (f.controlY - f.startY) + 2 * t * (f.endY - f.controlY)) / f.duration;
     if (Math.random() < 0.88) {
-      emitParticle(x + random(-3, 3), y + random(8, 18), { type: 'spark', vx: random(-24, 24), vy: random(30, 112), radius: random(0.8, 2.4), life: random(0.45, 1.1), color: '255, 194, 87', opacity: 0.95, glow: true, shape: Math.random() < 0.25 ? 'star' : 'dot' });
+      emitParticle(x + random(-3, 3), y + random(8, 18), { type: 'spark', vx: travelX * 0.09 + random(-24, 24), vy: travelY * 0.08 + random(30, 112), radius: random(0.8, 2.4), life: random(0.45, 1.1), color: '255, 194, 87', opacity: 0.95, glow: true, shape: Math.random() < 0.25 ? 'star' : 'dot' });
     }
     drawLantern(x, y, f.size * (0.95 + Math.sin(now * 2.2) * 0.035), 1, true);
     if (f.text && t < 0.7) {
@@ -352,12 +365,15 @@
   }
 
   function updateFinale(dt) {
-    for (let i = delayedBursts.length - 1; i >= 0; i -= 1) {
-      if (delayedBursts[i].due <= elapsed) { const next = delayedBursts.splice(i, 1)[0]; burst(next.x, next.y, next.kind, next.color); }
+    let dueIndex = delayedBursts.findIndex((item) => item.due <= elapsed);
+    while (dueIndex !== -1) {
+      const next = delayedBursts.splice(dueIndex, 1)[0];
+      burst(next.x, next.y, next.kind, next.color);
+      dueIndex = delayedBursts.findIndex((item) => item.due <= elapsed);
     }
     if (sceneIndex === 4) {
       if (reducedMotion) return;
-      if (finaleTime < 0) { finaleTime = 0; finaleStage = 0; nextSceneFirework = 0; }
+      if (finaleTime < 0) { finaleTime = 0; nextSceneFirework = 0; }
       finaleTime += dt;
       while (nextSceneFirework < sceneFireworkTimes.length && finaleTime >= sceneFireworkTimes[nextSceneFirework]) {
         const index = nextSceneFirework;
@@ -370,7 +386,7 @@
         launchFirework(Math.random() > 0.5 ? 'willow' : 'peony');
       }
     } else {
-      finaleTime = -1; finaleStage = 0; nextSceneFirework = 0;
+      finaleTime = -1; nextSceneFirework = 0;
     }
   }
 
@@ -421,6 +437,7 @@
     window.addEventListener('pointerup', () => { pointer.down = false; }, { passive: true });
     window.addEventListener('click', (event) => {
       if (event.target.closest('button, a, input, textarea, select, dialog')) return;
+      if (event.target.closest('.scene-content, .site-header, .archive-open, .archive-dialog')) return;
       const x = event.clientX; const y = event.clientY;
       for (let i = 0; i < 9; i += 1) emitParticle(x, y, { type: 'spark', angle: (i / 9) * Math.PI * 2, speed: random(18, 76), radius: random(0.8, 2.1), life: random(0.35, 0.72), color: '255, 224, 160', shape: 'star' });
       audio.chime();
@@ -559,7 +576,6 @@
         return true;
       },
       setScene(index) {
-        lastAudioScene = index;
         if (!isSoundEnabled || !ensure() || !padOscillators.length) return;
         const chord = padChords[index] || padChords[0]; const now = audioContext.currentTime;
         padOscillators.forEach((osc, i) => osc.frequency.setTargetAtTime(chord[i], now, 1.8));
@@ -625,6 +641,9 @@
     audio.mute(muted);
     const status = $('#soundStatus');
     if (status) status.textContent = muted ? 'Sound is muted.' : isSoundEnabled ? 'Sound is on.' : 'Sound is off.';
+    const label = soundToggle ? $('.sound-label', soundToggle) : null;
+    if (label) label.textContent = muted ? 'Sound muted' : isSoundEnabled ? 'Sound on' : 'Sound off';
+    soundToggle?.setAttribute('aria-label', muted ? 'Enable sound (currently muted)' : isSoundEnabled ? 'Disable sound' : 'Enable sound');
   });
 
   const motionToggle = $('#motionToggle');

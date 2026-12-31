@@ -700,7 +700,7 @@ dialog#archiveDialog::backdrop { background: rgba(1, 5, 12, .75); backdrop-filte
 .audio-settings .mute-toggle { margin-top: .35rem; }
 .archive-content[hidden] { display: none !important; }
 #wishText:focus-visible { outline: 2px solid #ffc66b; outline-offset: 3px; border-color: rgba(255, 198, 107, .7); }
-main:focus { outline: none; }
+main:focus-visible { outline: 2px solid rgba(255, 198, 107, .7); outline-offset: -4px; }
 
 @media (max-width: 600px) {
   .audio-settings-panel { right: -2.5rem; }
