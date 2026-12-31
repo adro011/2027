@@ -1,0 +1,881 @@
+(() => {
+  'use strict';
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const random = (min, max) => min + Math.random() * (max - min);
+  const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const canvas = $('#sky');
+  const ctx = canvas?.getContext('2d', { alpha: true, desynchronized: true });
+  const scenes = [1, 2, 3, 4, 5].map((n) => $(`#scene${n}`)).filter(Boolean);
+  const STORAGE_KEY = 'wishing-sky-2027-wishes-v1';
+  const ARCHIVE_PASSCODE = '20272027';
+  const MAX_WISH = 220;
+  const wishes = [
+    'May I find the courage to begin the thing I have been dreaming about.',
+    'I wish for more quiet mornings, good conversations, and time with my family.',
+    'May the people I love feel safe, healthy, and hopeful this year.',
+    'I hope to grow through every challenge and celebrate the small wins.',
+    'May kindness find its way into the places that need it most.',
+  ];
+
+  let reducedMotion = prefersReduced;
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+  let frameId = 0;
+  let lastFrame = 0;
+  let elapsed = 0;
+  let frameSample = 0;
+  let measuredFrames = 0;
+  let measuredSeconds = 0;
+  let slowWindows = 0;
+  let fastWindows = 0;
+  let quality = 'high';
+  let sceneIndex = 0;
+  let finaleTime = -1;
+  let finaleStage = 0;
+  let wishFlight = null;
+  let submitted = false;
+  let recentSubmission = '';
+  let recentSubmissionAt = 0;
+  let pointer = { x: -1000, y: -1000, active: false, down: false };
+  let targetParallax = { x: 0, y: 0 };
+  let parallax = { x: 0, y: 0 };
+  let lastAudioScene = -1;
+  let isSoundEnabled = false;
+
+  const particles = [];
+  const particlePool = [];
+  const shells = [];
+  const delayedBursts = [];
+  const lanterns = [];
+  const stars = [];
+  const shootingStars = [];
+  const sceneFireworkTimes = [0.8, 2.05, 3.25, 4.55, 5.75, 7.0, 8.25, 9.4, 10.4];
+  let nextSceneFirework = 0;
+
+  const getTier = () => {
+    const memory = navigator.deviceMemory || 4;
+    const cores = navigator.hardwareConcurrency || 4;
+    if (reducedMotion || coarsePointer || memory <= 2 || cores <= 2) return 'eco';
+    if (memory >= 8 && cores >= 8) return 'high';
+    return 'balanced';
+  };
+  quality = getTier();
+
+  function limits() {
+    if (quality === 'eco') return { stars: 64, dust: 22, maxParticles: 130, burst: 24, lanterns: 10 };
+    if (quality === 'balanced') return { stars: 104, dust: 42, maxParticles: 280, burst: 40, lanterns: 18 };
+    return { stars: 150, dust: 64, maxParticles: 460, burst: 62, lanterns: 28 };
+  }
+
+  function resizeCanvas() {
+    if (!canvas || !ctx) return;
+    const rect = canvas.getBoundingClientRect();
+    width = Math.max(1, rect.width || window.innerWidth);
+    height = Math.max(1, rect.height || window.innerHeight);
+    dpr = Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.25 : 1.65);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    createStars();
+  }
+
+  function createStars() {
+    const count = limits().stars;
+    stars.length = 0;
+    for (let i = 0; i < count; i += 1) {
+      stars.push({ x: Math.random() * width, y: Math.random() * height, size: random(0.35, 1.35), phase: random(0, Math.PI * 2), speed: random(0.3, 1.1), depth: random(0.12, 0.85), hue: Math.random() < 0.18 ? 39 : 210 });
+    }
+    const dustCount = limits().dust;
+    while (particles.length < dustCount) {
+      const p = takeParticle();
+      p.type = 'dust'; p.x = Math.random() * width; p.y = Math.random() * height;
+      p.vx = random(-5, 5); p.vy = random(-10, -1); p.ax = 0; p.ay = -0.5;
+      p.radius = random(0.6, 1.7); p.opacity = random(0.08, 0.34); p.life = random(8, 18); p.age = random(0, 8);
+      p.drag = 0.993; p.rotation = 0; p.spin = 0; p.color = '255, 203, 112'; p.glow = false;
+      particles.push(p);
+    }
+    while (particles.filter((p) => p.type === 'dust').length > dustCount) {
+      const index = particles.findIndex((p) => p.type === 'dust');
+      if (index < 0) break;
+      recycleParticle(index);
+    }
+  }
+
+  function takeParticle() { return particlePool.pop() || {}; }
+  function recycleParticle(index) {
+    const removed = particles[index];
+    const last = particles.pop();
+    if (index < particles.length) particles[index] = last;
+    if (removed && particlePool.length < 700) particlePool.push(removed);
+  }
+
+  function emitParticle(x, y, options = {}) {
+    if (particles.length >= limits().maxParticles) return;
+    const p = takeParticle();
+    const angle = options.angle ?? random(0, Math.PI * 2);
+    const speed = options.speed ?? random(20, 90);
+    p.type = options.type || 'spark'; p.x = x; p.y = y;
+    p.vx = options.vx ?? Math.cos(angle) * speed; p.vy = options.vy ?? Math.sin(angle) * speed;
+    p.ax = options.ax ?? 0; p.ay = options.ay ?? (options.type === 'ember' ? 42 : 14);
+    p.radius = options.radius ?? random(0.7, 2.2); p.opacity = options.opacity ?? 0.92;
+    p.life = options.life ?? random(0.45, 1.25); p.age = 0; p.drag = options.drag ?? 0.985;
+    p.rotation = options.rotation ?? angle; p.spin = options.spin ?? random(-2, 2);
+    p.color = options.color || '255, 195, 91'; p.glow = options.glow ?? false; p.shape = options.shape || 'dot';
+    particles.push(p);
+    return p;
+  }
+
+  function spawnAmbientLantern(x = random(width * 0.18, width * 0.86), y = height + random(12, 80), size = random(5, 10)) {
+    const cap = limits().lanterns;
+    if (lanterns.length >= cap) lanterns.shift();
+    lanterns.push({ x, y, startY: y, size, vx: random(-5, 5), vy: random(-16, -7), sway: random(0, 6.28), age: 0, life: random(26, 48), opacity: random(0.3, 0.68), focal: false });
+  }
+
+  function drawLantern(x, y, size, opacity = 1, focal = false) {
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.translate(x, y);
+    const w = size * 0.85;
+    const h = size * 1.12;
+    const glow = focal ? 24 : Math.max(7, size * 0.9);
+    ctx.globalCompositeOperation = 'lighter';
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, glow);
+    halo.addColorStop(0, 'rgba(255, 198, 107, .27)');
+    halo.addColorStop(1, 'rgba(255, 174, 70, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(0, 0, glow, 0, Math.PI * 2); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.54, -h * 0.56); ctx.quadraticCurveTo(0, -h * 0.72, w * 0.54, -h * 0.56);
+    ctx.lineTo(w * 0.42, h * 0.48); ctx.quadraticCurveTo(0, h * 0.65, -w * 0.42, h * 0.48); ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 191, 94, .8)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 235, 186, .58)'; ctx.lineWidth = 0.7; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-w * 0.36, h * 0.48); ctx.lineTo(0, h * 0.72); ctx.lineTo(w * 0.36, h * 0.48);
+    ctx.strokeStyle = 'rgba(255, 211, 137, .58)'; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, h * 0.34, w * 0.15, h * 0.1, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 245, 202, .86)'; ctx.fill();
+    ctx.restore();
+  }
+
+  function drawParticle(p) {
+    const fadeIn = Math.min(1, p.age / 0.12);
+    const fadeOut = clamp((p.life - p.age) / Math.min(0.5, p.life * 0.4), 0, 1);
+    const alpha = p.opacity * fadeIn * fadeOut;
+    if (alpha <= 0.008) return;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = `rgba(${p.color}, ${alpha})`;
+    ctx.strokeStyle = `rgba(${p.color}, ${alpha})`;
+    if (p.type === 'ember' || p.shape === 'streak') {
+      ctx.lineWidth = Math.max(0.5, p.radius * 0.68);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045); ctx.stroke();
+    } else if (p.shape === 'star') {
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rotation);
+      const r = p.radius * 2.2;
+      ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.moveTo(0, -r); ctx.lineTo(0, r); ctx.stroke();
+      ctx.restore();
+    } else if (p.shape === 'diamond') {
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rotation); ctx.fillRect(-p.radius, -p.radius, p.radius * 2, p.radius * 2); ctx.restore();
+    } else {
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function drawSky(now) {
+    if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    const haze = ctx.createRadialGradient(width * 0.5 + parallax.x * 0.22, height * 0.58 + parallax.y * 0.22, 0, width * 0.5, height * 0.7, Math.max(width, height) * 0.72);
+    haze.addColorStop(0, sceneIndex >= 2 ? 'rgba(92, 58, 34, .09)' : 'rgba(30, 63, 96, .12)');
+    haze.addColorStop(1, 'rgba(3, 9, 20, 0)');
+    ctx.fillStyle = haze; ctx.fillRect(0, 0, width, height);
+
+    for (const star of stars) {
+      const pulse = reducedMotion ? 0.62 : 0.52 + Math.sin(now * star.speed + star.phase) * 0.24;
+      const sx = star.x + parallax.x * star.depth;
+      const sy = star.y + parallax.y * star.depth;
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = star.hue === 39 ? '#ffd995' : '#c6d8ed';
+      ctx.beginPath(); ctx.arc(sx, sy, star.size, 0, Math.PI * 2); ctx.fill();
+      if (star.size > 1.15 && pulse > 0.68) {
+        ctx.strokeStyle = `rgba(255, 224, 160, ${pulse * 0.35})`; ctx.lineWidth = 0.45;
+        ctx.beginPath(); ctx.moveTo(sx - 3, sy); ctx.lineTo(sx + 3, sy); ctx.moveTo(sx, sy - 3); ctx.lineTo(sx, sy + 3); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    for (let i = shootingStars.length - 1; i >= 0; i -= 1) {
+      const s = shootingStars[i];
+      s.age += frameDelta;
+      s.x += s.vx * frameDelta; s.y += s.vy * frameDelta;
+      const fade = clamp(1 - s.age / s.life, 0, 1);
+      const length = s.length * fade;
+      const gradient = ctx.createLinearGradient(s.x, s.y, s.x - s.vx * 0.07, s.y - s.vy * 0.07);
+      gradient.addColorStop(0, `rgba(255, 230, 172, ${fade})`);
+      gradient.addColorStop(1, 'rgba(255, 195, 95, 0)');
+      ctx.strokeStyle = gradient; ctx.lineWidth = 1.25;
+      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - length, s.y - length * 0.52); ctx.stroke();
+      if (s.age >= s.life) shootingStars.splice(i, 1);
+    }
+
+    for (let i = particles.length - 1; i >= 0; i -= 1) {
+      const p = particles[i];
+      if (p.type !== 'dust') {
+        p.age += frameDelta;
+        if (p.age >= p.life) { recycleParticle(i); continue; }
+        p.vx = (p.vx + p.ax * frameDelta) * p.drag;
+        p.vy = (p.vy + p.ay * frameDelta) * p.drag;
+        p.x += p.vx * frameDelta; p.y += p.vy * frameDelta;
+        p.rotation += p.spin * frameDelta;
+      } else {
+        if (reducedMotion) { drawParticle(p); continue; }
+        p.age += frameDelta;
+        p.vx += (Math.sin(now * 0.22 + p.y) * 1.2 + (pointer.active && !coarsePointer ? (p.x - pointer.x) / 250 : 0)) * frameDelta;
+        p.vy += p.ay * frameDelta;
+        p.x += p.vx * frameDelta; p.y += p.vy * frameDelta;
+        if (p.x < -8) p.x = width + 8; if (p.x > width + 8) p.x = -8;
+        if (p.y < -8) { p.y = height + 8; p.x = Math.random() * width; }
+      }
+      drawParticle(p);
+    }
+
+    for (let i = lanterns.length - 1; i >= 0; i -= 1) {
+      const lantern = lanterns[i]; lantern.age += frameDelta;
+      if (!reducedMotion) {
+        lantern.x += (lantern.vx + Math.sin(now * 0.42 + lantern.sway) * 3.5) * frameDelta;
+        lantern.y += lantern.vy * frameDelta;
+      }
+      const alpha = lantern.opacity * clamp((lantern.life - lantern.age) / 8, 0, 1);
+      drawLantern(lantern.x + parallax.x * 0.35, lantern.y + parallax.y * 0.3, lantern.size, alpha, lantern.focal);
+      if (lantern.age > lantern.life || lantern.y < -40) lanterns.splice(i, 1);
+    }
+
+    drawShells(now);
+    drawWishFlight(now);
+    if (!reducedMotion && sceneIndex === 0 && Math.random() < frameDelta * 0.055 && shootingStars.length < 2) {
+      shootingStars.push({ x: random(width * 0.25, width * 1.05), y: random(height * 0.04, height * 0.44), vx: random(-470, -290), vy: random(120, 205), life: random(0.75, 1.35), age: 0, length: random(45, 115) });
+    }
+  }
+
+  let frameDelta = 1 / 60;
+  function updateShells() {
+    for (let i = shells.length - 1; i >= 0; i -= 1) {
+      const shell = shells[i]; shell.age += frameDelta;
+      shell.x += shell.vx * frameDelta; shell.y += shell.vy * frameDelta;
+      shell.vy += 18 * frameDelta;
+      shell.trailAge -= frameDelta;
+      if (shell.trailAge <= 0) {
+        shell.trailAge = 0.042;
+        emitParticle(shell.x, shell.y, { type: 'spark', vx: random(-8, 8), vy: random(38, 82), color: shell.color, radius: random(0.8, 1.6), life: random(0.2, 0.45), drag: 0.98, opacity: 0.82, shape: 'streak' });
+      }
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = '#fff1ca';
+      ctx.beginPath(); ctx.arc(shell.x, shell.y, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      if (shell.y <= shell.targetY || shell.age > shell.maxLife) {
+        burst(shell.x, shell.y, shell.kind, shell.color);
+        shells.splice(i, 1);
+      }
+    }
+  }
+
+  function drawShells() { updateShells(); }
+
+  function burst(x, y, kind = 'peony', color = '255, 202, 119') {
+    const count = Math.min(limits().burst + (kind === 'willow' ? 8 : 0), limits().maxParticles - particles.length);
+    if (count <= 0) return;
+    const palette = kind === 'blue' ? ['183, 220, 255', '232, 245, 255', '255, 255, 255'] : kind === 'silver' ? ['226, 235, 255', '255, 255, 255', '255, 219, 143'] : [color, '255, 228, 176', '255, 243, 220'];
+    const rings = kind === 'ring';
+    for (let i = 0; i < count; i += 1) {
+      const angle = rings ? (i / count) * Math.PI * 2 : random(0, Math.PI * 2);
+      const speed = rings ? random(88, 105) : random(kind === 'willow' ? 72 : 48, kind === 'willow' ? 175 : 144);
+      const shade = palette[(Math.random() * palette.length) | 0];
+      emitParticle(x, y, {
+        type: kind === 'willow' ? 'ember' : 'spark', angle, speed,
+        ay: kind === 'willow' ? 68 : random(12, 40), drag: kind === 'willow' ? 0.991 : 0.982,
+        radius: random(0.9, kind === 'crackle' ? 2.8 : 2.2), color: shade,
+        life: random(kind === 'willow' ? 1.55 : 0.85, kind === 'willow' ? 2.8 : 1.8),
+        opacity: random(0.62, 1), shape: Math.random() < 0.24 ? 'star' : 'dot', spin: random(-2.5, 2.5),
+      });
+    }
+    flash(x, y, kind === 'finale' ? 60 : 34);
+    audio.explosion(kind === 'crackle');
+    if (kind !== 'crackle') {
+      delayedBursts.push({ x: x + random(-25, 25), y: y + random(-22, 22), due: elapsed + 0.24, color: palette[0], kind: 'crackle' });
+      if (kind === 'finale' || kind === 'willow') delayedBursts.push({ x: x + random(-36, 36), y: y - 26, due: elapsed + 0.53, color: palette[1], kind: 'peony' });
+      delayedBursts.sort((a, b) => a.due - b.due);
+    }
+  }
+
+  function flash(x, y, radius) {
+    const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    gradient.addColorStop(0, 'rgba(255, 229, 177, .42)'); gradient.addColorStop(1, 'rgba(255, 188, 83, 0)');
+    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gradient;
+    ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function launchFirework(kind = 'peony', targetX = random(width * 0.14, width * 0.86), targetY = random(height * 0.16, height * 0.47)) {
+    const color = kind === 'blue' ? '183, 220, 255' : kind === 'silver' ? '232, 239, 255' : kind === 'willow' ? '255, 207, 121' : '255, 198, 107';
+    const startX = clamp(targetX + random(-width * 0.2, width * 0.2), 24, width - 24);
+    const startY = height + 12;
+    const distance = startY - targetY;
+    const duration = clamp(distance / random(260, 350), 1.1, 2.1);
+    shells.push({ x: startX, y: startY, vx: (targetX - startX) / duration, vy: -distance / duration, targetY, age: 0, maxLife: duration + 0.5, trailAge: 0, kind, color });
+    audio.launch();
+  }
+
+  function drawWishFlight(now) {
+    if (!wishFlight) return;
+    const f = wishFlight; f.age += frameDelta;
+    const t = clamp(f.age / f.duration, 0, 1);
+    const one = 1 - t;
+    const x = one * one * f.startX + 2 * one * t * f.controlX + t * t * f.endX;
+    const y = one * one * f.startY + 2 * one * t * f.controlY + t * t * f.endY;
+    if (Math.random() < 0.88) {
+      emitParticle(x + random(-3, 3), y + random(8, 18), { type: 'spark', vx: random(-24, 24), vy: random(30, 112), radius: random(0.8, 2.4), life: random(0.45, 1.1), color: '255, 194, 87', opacity: 0.95, glow: true, shape: Math.random() < 0.25 ? 'star' : 'dot' });
+    }
+    drawLantern(x, y, f.size * (0.95 + Math.sin(now * 2.2) * 0.035), 1, true);
+    if (f.text && t < 0.7) {
+      ctx.save(); ctx.font = '500 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = `rgba(255, 235, 194, ${Math.min(0.8, (1 - t) * 1.4)})`;
+      const text = f.text.length > 70 ? `${f.text.slice(0, 67)}…` : f.text;
+      ctx.fillText(text, x, y + 42, Math.min(width * 0.72, 430)); ctx.restore();
+    }
+    if (t >= 1) {
+      spawnAmbientLantern(x, y, f.size * 0.78);
+      burst(x, y, 'ring', '255, 215, 140');
+      wishFlight = null;
+    }
+  }
+
+  function updateFinale(dt) {
+    for (let i = delayedBursts.length - 1; i >= 0; i -= 1) {
+      if (delayedBursts[i].due <= elapsed) { const next = delayedBursts.splice(i, 1)[0]; burst(next.x, next.y, next.kind, next.color); }
+    }
+    if (sceneIndex === 4) {
+      if (reducedMotion) return;
+      if (finaleTime < 0) { finaleTime = 0; finaleStage = 0; nextSceneFirework = 0; }
+      finaleTime += dt;
+      while (nextSceneFirework < sceneFireworkTimes.length && finaleTime >= sceneFireworkTimes[nextSceneFirework]) {
+        const index = nextSceneFirework;
+        const kinds = ['peony', 'willow', 'blue', 'silver', 'ring', 'willow', 'peony', 'finale', 'finale'];
+        launchFirework(kinds[index], random(width * 0.17, width * 0.84), random(height * (index > 5 ? 0.12 : 0.18), height * 0.46));
+        if (index > 4 && Math.random() > 0.5) launchFirework(index % 2 ? 'silver' : 'crackle', random(width * 0.12, width * 0.88), random(height * 0.2, height * 0.53));
+        nextSceneFirework += 1;
+      }
+      if (finaleTime > 13 && nextSceneFirework >= sceneFireworkTimes.length && Math.random() < dt * 0.55) {
+        launchFirework(Math.random() > 0.5 ? 'willow' : 'peony');
+      }
+    } else {
+      finaleTime = -1; finaleStage = 0; nextSceneFirework = 0;
+    }
+  }
+
+  function animate(now) {
+    if (document.hidden) { frameId = 0; return; }
+    if (reducedMotion && lastFrame && now - lastFrame < 32) { frameId = requestAnimationFrame(animate); return; }
+    frameDelta = lastFrame ? clamp((now - lastFrame) / 1000, 0, 0.05) : 1 / 60;
+    lastFrame = now; elapsed += frameDelta;
+    measuredFrames += 1; measuredSeconds += frameDelta;
+    if (measuredSeconds >= 2) {
+      const fps = measuredFrames / measuredSeconds;
+      measuredFrames = 0; measuredSeconds = 0;
+      slowWindows = fps < 42 ? slowWindows + 1 : 0;
+      fastWindows = fps > 56 ? fastWindows + 1 : 0;
+      if (slowWindows >= 2 && quality === 'high') { quality = 'balanced'; createStars(); slowWindows = 0; }
+      else if (slowWindows >= 2 && quality === 'balanced') { quality = 'eco'; createStars(); slowWindows = 0; }
+      else if (fastWindows >= 4 && quality === 'eco' && getTier() !== 'eco') { quality = 'balanced'; createStars(); fastWindows = 0; }
+      else if (fastWindows >= 4 && quality === 'balanced' && getTier() === 'high') { quality = 'high'; createStars(); fastWindows = 0; }
+    }
+    if (!reducedMotion && !coarsePointer) {
+      parallax.x += (targetParallax.x - parallax.x) * Math.min(1, frameDelta * 2.5);
+      parallax.y += (targetParallax.y - parallax.y) * Math.min(1, frameDelta * 2.5);
+    } else { parallax.x *= 0.96; parallax.y *= 0.96; }
+    updateFinale(frameDelta);
+    drawSky(now / 1000);
+    frameId = requestAnimationFrame(animate);
+  }
+
+  if (canvas && ctx) {
+    resizeCanvas();
+    frameId = requestAnimationFrame(animate);
+    window.addEventListener('resize', resizeCanvas, { passive: true });
+    window.addEventListener('orientationchange', resizeCanvas, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && frameId) { cancelAnimationFrame(frameId); frameId = 0; lastFrame = 0; }
+      else if (!document.hidden && !frameId) frameId = requestAnimationFrame(animate);
+    });
+    const onMove = (event) => {
+      pointer.x = event.clientX; pointer.y = event.clientY; pointer.active = true;
+      if (!coarsePointer && !reducedMotion) {
+        targetParallax.x = (event.clientX / Math.max(1, width) - 0.5) * 18;
+        targetParallax.y = (event.clientY / Math.max(1, height) - 0.5) * 14;
+      }
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerleave', () => { pointer.active = false; targetParallax.x = 0; targetParallax.y = 0; }, { passive: true });
+    window.addEventListener('pointerdown', (event) => { pointer.down = true; pointer.x = event.clientX; pointer.y = event.clientY; }, { passive: true });
+    window.addEventListener('pointerup', () => { pointer.down = false; }, { passive: true });
+    window.addEventListener('click', (event) => {
+      if (event.target.closest('button, a, input, textarea, select, dialog')) return;
+      const x = event.clientX; const y = event.clientY;
+      for (let i = 0; i < 9; i += 1) emitParticle(x, y, { type: 'spark', angle: (i / 9) * Math.PI * 2, speed: random(18, 76), radius: random(0.8, 2.1), life: random(0.35, 0.72), color: '255, 224, 160', shape: 'star' });
+      audio.chime();
+    }, { passive: true });
+  }
+
+  function setScene(index) {
+    if (sceneIndex === index) return;
+    sceneIndex = index;
+    audio.setScene(index);
+    if (index === 1) audio.chime();
+    if (index === 4) { finaleTime = 0; nextSceneFirework = 0; }
+    else { finaleTime = -1; nextSceneFirework = 0; }
+    document.documentElement.dataset.scene = String(index + 1);
+  }
+
+  if ('IntersectionObserver' in window && scenes.length) {
+    const sceneObserver = new IntersectionObserver((entries) => {
+      const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+      if (visible) setScene(Math.max(0, scenes.indexOf(visible.target)));
+    }, { threshold: [0.25, 0.45, 0.65, 0.82] });
+    scenes.forEach((scene) => sceneObserver.observe(scene));
+  } else {
+    window.addEventListener('scroll', () => {
+      const center = window.innerHeight * 0.5;
+      let best = 0; let distance = Infinity;
+      scenes.forEach((scene, index) => { const rect = scene.getBoundingClientRect(); const d = Math.abs((rect.top + rect.height / 2) - center); if (d < distance) { distance = d; best = index; } });
+      setScene(best);
+    }, { passive: true });
+  }
+
+  const audio = (() => {
+    let audioContext = null;
+    let master = null;
+    let musicBus = null;
+    let fxBus = null;
+    let padOscillators = [];
+    let padGain = null;
+    let noiseBuffer = null;
+    let lastEffectAt = 0;
+    let masterLevel = 0.74;
+    let musicLevel = 0.22;
+    let sfxLevel = 0.55;
+    let muted = false;
+    const padChords = [
+      [65.41, 98, 130.81], [73.42, 110, 146.83], [82.41, 123.47, 164.81],
+      [87.31, 130.81, 174.61], [98, 146.83, 196],
+    ];
+
+    function build() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return false;
+      try {
+        audioContext = new AudioContextClass();
+        master = audioContext.createGain(); musicBus = audioContext.createGain(); fxBus = audioContext.createGain();
+        master.gain.value = isSoundEnabled && !muted ? masterLevel : 0;
+        musicBus.gain.value = musicLevel; fxBus.gain.value = sfxLevel;
+        musicBus.connect(master); fxBus.connect(master); master.connect(audioContext.destination);
+        padGain = audioContext.createGain(); padGain.gain.value = 0.0001; padGain.connect(musicBus);
+        const chord = padChords[sceneIndex] || padChords[0];
+        chord.forEach((frequency, index) => {
+          const osc = audioContext.createOscillator(); const gain = audioContext.createGain();
+          osc.type = index === 0 ? 'sine' : 'triangle'; osc.frequency.value = frequency;
+          gain.gain.value = index === 0 ? 0.42 : 0.16; osc.connect(gain); gain.connect(padGain); osc.start();
+          padOscillators.push(osc);
+        });
+        const length = Math.floor(audioContext.sampleRate * 0.5);
+        noiseBuffer = audioContext.createBuffer(1, length, audioContext.sampleRate);
+        const channel = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < length; i += 1) channel[i] = (Math.random() * 2 - 1) * (1 - i / length);
+        return true;
+      } catch (error) {
+        console.warn('Sound could not be started.', error);
+        return false;
+      }
+    }
+
+    function ensure() {
+      if (!audioContext && !build()) return false;
+      if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+      return true;
+    }
+
+    function tone(frequency, duration = 0.28, options = {}) {
+      if (!isSoundEnabled || !ensure()) return;
+      const now = audioContext.currentTime;
+      const osc = audioContext.createOscillator(); const gain = audioContext.createGain();
+      const panner = audioContext.createStereoPanner ? audioContext.createStereoPanner() : null;
+      osc.type = options.type || 'sine'; osc.frequency.setValueAtTime(frequency, now);
+      if (options.endFrequency) osc.frequency.exponentialRampToValueAtTime(Math.max(12, options.endFrequency), now + duration);
+      gain.gain.setValueAtTime(0.0001, now); gain.gain.exponentialRampToValueAtTime(options.volume || 0.075, now + Math.min(0.035, duration * 0.25));
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      if (panner) { panner.pan.value = options.pan || 0; osc.connect(gain); gain.connect(panner); panner.connect(fxBus); }
+      else { osc.connect(gain); gain.connect(fxBus); }
+      osc.start(now); osc.stop(now + duration + 0.04);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); panner?.disconnect(); };
+    }
+
+    function noise(volume = 0.12, duration = 0.16, cutoff = 1800) {
+      if (!isSoundEnabled || !ensure() || !noiseBuffer) return;
+      const now = audioContext.currentTime;
+      const source = audioContext.createBufferSource(); source.buffer = noiseBuffer;
+      const filter = audioContext.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = cutoff;
+      const gain = audioContext.createGain(); gain.gain.setValueAtTime(volume, now); gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      source.connect(filter); filter.connect(gain); gain.connect(fxBus); source.start(now); source.stop(now + duration);
+      source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
+    }
+
+    function setLevel(bus, rawValue) {
+      const parsed = Number.parseFloat(rawValue);
+      if (!Number.isFinite(parsed)) return;
+      const value = clamp(parsed > 1 ? parsed / 100 : parsed, 0, 1);
+      const now = audioContext?.currentTime || 0;
+      if (bus === 'master') {
+        masterLevel = value;
+        if (master && audioContext) master.gain.setTargetAtTime(isSoundEnabled && !muted ? value : 0, now, 0.12);
+      } else if (bus === 'music') {
+        musicLevel = value;
+        if (musicBus && audioContext) musicBus.gain.setTargetAtTime(value, now, 0.12);
+      } else {
+        sfxLevel = value;
+        if (fxBus && audioContext) fxBus.gain.setTargetAtTime(value, now, 0.12);
+      }
+    }
+
+    return {
+      toggle(on) {
+        if (on && !ensure()) return false;
+        isSoundEnabled = on;
+        if (master && audioContext) {
+          const now = audioContext.currentTime;
+          master.gain.cancelScheduledValues(now); master.gain.setTargetAtTime(on && !muted ? masterLevel : 0, now, 0.16);
+          if (!on) window.setTimeout(() => { if (!isSoundEnabled) audioContext?.suspend().catch(() => {}); }, 450);
+          else this.setScene(sceneIndex);
+        }
+        return true;
+      },
+      setScene(index) {
+        lastAudioScene = index;
+        if (!isSoundEnabled || !ensure() || !padOscillators.length) return;
+        const chord = padChords[index] || padChords[0]; const now = audioContext.currentTime;
+        padOscillators.forEach((osc, i) => osc.frequency.setTargetAtTime(chord[i], now, 1.8));
+        padGain.gain.setTargetAtTime(index === 4 ? 0.07 : index === 3 ? 0.046 : 0.028, now, 2.4);
+        musicBus.gain.setTargetAtTime(musicLevel * (index === 4 ? 1.28 : 1), now, 2);
+      },
+      chime() {
+        const now = performance.now(); if (now - lastEffectAt < 110) return; lastEffectAt = now;
+        tone(523.25, 0.62, { volume: 0.045, type: 'sine', pan: random(-0.25, 0.25) });
+        window.setTimeout(() => tone(783.99, 0.52, { volume: 0.025, type: 'sine', pan: random(-0.25, 0.25) }), 85);
+      },
+      ignition() { tone(132, 0.58, { endFrequency: 520, volume: 0.09, type: 'sine' }); noise(0.055, 0.12, 2400); },
+      launch() { tone(104, 0.76, { endFrequency: 330, volume: 0.055, type: 'sawtooth' }); },
+      explosion(crackle = false) {
+        if (!isSoundEnabled || !ensure()) return;
+        if (crackle) { noise(0.034, 0.075, 2200); tone(780 + random(0, 700), 0.11, { volume: 0.018, type: 'square', pan: random(-0.75, 0.75) }); return; }
+        noise(0.115, 0.3, 420);
+        tone(58 + random(0, 18), 0.4, { endFrequency: 34, volume: 0.05, type: 'sine' });
+      },
+      release() { tone(196, 1.25, { endFrequency: 880, volume: 0.065, type: 'sine' }); window.setTimeout(() => tone(587.33, 0.8, { volume: 0.025 }), 260); },
+      volume(bus, value) { setLevel(bus, value); },
+      mute(on) {
+        muted = on;
+        if (master && audioContext) master.gain.setTargetAtTime(isSoundEnabled && !muted ? masterLevel : 0, audioContext.currentTime, 0.12);
+      },
+      close() { audioContext?.close().catch(() => {}); audioContext = null; master = null; musicBus = null; fxBus = null; padOscillators = []; padGain = null; isSoundEnabled = false; },
+    };
+  })();
+
+  const soundToggle = $('#soundToggle');
+  const soundStatus = $('#soundStatus');
+  if (soundToggle) {
+    soundToggle.setAttribute('aria-pressed', 'false');
+    soundToggle.addEventListener('click', () => {
+      const turnOn = !isSoundEnabled;
+      const ok = audio.toggle(turnOn);
+      if (!ok && turnOn) {
+        if (soundStatus) soundStatus.textContent = 'Sound is unavailable in this browser.';
+        return;
+      }
+      soundToggle.setAttribute('aria-pressed', String(turnOn));
+      soundToggle.classList.toggle('is-on', turnOn);
+      const soundLabel = $('.sound-label', soundToggle);
+      const muted = $('#muteToggle')?.getAttribute('aria-pressed') === 'true';
+      if (soundLabel) soundLabel.textContent = turnOn ? (muted ? 'Sound muted' : 'Sound on') : 'Sound off';
+      soundToggle.setAttribute('aria-label', turnOn ? (muted ? 'Enable sound (currently muted)' : 'Disable sound') : 'Enable sound');
+      if (soundStatus) soundStatus.textContent = turnOn ? (muted ? 'Sound is muted.' : 'Sound is on.') : 'Sound is off.';
+    });
+  }
+
+  [['masterVolume', 'master'], ['musicVolume', 'music'], ['sfxVolume', 'sfx']].forEach(([id, bus]) => {
+    const control = $(`#${id}`);
+    if (!control) return;
+    const initial = Number.parseFloat(control.value);
+    if (Number.isFinite(initial)) audio.volume(bus, initial);
+    control.addEventListener('input', () => audio.volume(bus, control.value));
+    control.addEventListener('change', () => audio.volume(bus, control.value));
+  });
+  const muteToggle = $('#muteToggle');
+  muteToggle?.addEventListener('click', () => {
+    const muted = muteToggle.getAttribute('aria-pressed') !== 'true';
+    muteToggle.setAttribute('aria-pressed', String(muted));
+    audio.mute(muted);
+    const status = $('#soundStatus');
+    if (status) status.textContent = muted ? 'Sound is muted.' : isSoundEnabled ? 'Sound is on.' : 'Sound is off.';
+  });
+
+  const motionToggle = $('#motionToggle');
+  if (motionToggle) {
+    motionToggle.setAttribute('aria-pressed', String(reducedMotion));
+    motionToggle.classList.toggle('is-on', reducedMotion);
+    motionToggle.addEventListener('click', () => {
+      reducedMotion = !reducedMotion;
+      motionToggle.setAttribute('aria-pressed', String(reducedMotion));
+      motionToggle.classList.toggle('is-on', reducedMotion);
+      motionToggle.setAttribute('aria-label', reducedMotion ? 'Enable decorative motion' : 'Reduce decorative motion');
+      targetParallax = { x: 0, y: 0 };
+      if (reducedMotion) { shootingStars.length = 0; quality = 'eco'; }
+      else quality = getTier();
+      createStars();
+      const motionLabel = $('.motion-label', motionToggle);
+      if (motionLabel) motionLabel.textContent = reducedMotion ? 'Motion reduced' : 'Motion';
+      const status = $('#experienceStatus');
+      if (status) status.textContent = reducedMotion ? 'Decorative motion reduced.' : 'Decorative motion restored.';
+    });
+  }
+
+  const wishForm = $('#wishForm');
+  const wishText = $('#wishText');
+  const wishCount = $('#wishCount');
+  const wishCategory = $('#wishCategory');
+  const previewLantern = $('#previewLantern');
+  const releaseButton = $('#releaseWish');
+  const feedback = $('#wishFeedback');
+  const wishSubmit = $('#wishForm button[type="submit"]') || releaseButton;
+
+  function updateWishPreview() {
+    if (!wishText) return;
+    const value = wishText.value.slice(0, MAX_WISH);
+    if (wishText.value !== value) wishText.value = value;
+    if (wishCount) { wishCount.textContent = `${value.length} / ${MAX_WISH}`; wishCount.classList.toggle('is-near-limit', value.length >= MAX_WISH - 20); }
+    const hasText = value.trim().length > 0;
+    const reaction = $('#companionReaction');
+    if (reaction) {
+      const length = value.trim().length;
+      reaction.textContent = !length ? 'I’ll keep your wish safe until it’s ready to fly.' : length < 35 ? 'A lovely beginning. I’m listening.' : length < 115 ? 'Your wish is taking shape. It has a little more light now.' : 'That is a beautiful wish. Let’s send it gently into the sky.';
+    }
+    previewLantern?.classList.toggle('is-lit', hasText);
+    previewLantern?.setAttribute('aria-label', hasText ? 'Your lantern is glowing with your wish' : 'Lantern preview, waiting for a wish');
+    if (hasText && Math.random() < 0.16) {
+      const rect = previewLantern?.getBoundingClientRect();
+      if (rect) emitParticle(rect.left + rect.width * random(0.34, 0.66), rect.top + rect.height * 0.45, { type: 'spark', vx: random(-8, 8), vy: random(-34, -10), radius: random(0.6, 1.4), life: 0.8, opacity: 0.68, color: '255, 200, 103', shape: 'star' });
+    }
+  }
+
+  wishText?.addEventListener('input', updateWishPreview);
+  $('#randomWish')?.addEventListener('click', () => {
+    if (!wishText) return;
+    const next = wishes[(Math.random() * wishes.length) | 0];
+    wishText.value = next; updateWishPreview(); wishText.focus();
+  });
+
+  function readSavedWishes() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      const data = JSON.parse(raw);
+      return Array.isArray(data) ? data.filter((item) => item && typeof item.id === 'string' && typeof item.text === 'string') : [];
+    } catch (error) {
+      console.warn('Could not read the local wish archive.', error);
+      return [];
+    }
+  }
+
+  function persistWishes(list) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); return true; }
+    catch (error) { console.warn('Could not save the local wish archive.', error); return false; }
+  }
+
+  function beginFlight(text) {
+    const rect = previewLantern?.getBoundingClientRect();
+    const startX = rect ? rect.left + rect.width / 2 : width * 0.5;
+    const startY = rect ? rect.top + rect.height / 2 : height * 0.62;
+    wishFlight = { startX, startY, controlX: startX + random(-70, 70), controlY: height * 0.42, endX: clamp(startX + random(-width * 0.2, width * 0.2), 30, width - 30), endY: height * 0.1, duration: reducedMotion ? 2.1 : 5.1, age: 0, size: Math.max(18, Math.min(34, width * 0.045)), text };
+    for (let i = 0; i < 24; i += 1) emitParticle(startX, startY, { type: 'spark', angle: random(0, Math.PI * 2), speed: random(16, 110), life: random(0.3, 1.1), radius: random(0.8, 2.1), color: '255, 210, 123', shape: Math.random() < 0.5 ? 'star' : 'dot' });
+    audio.ignition(); audio.release();
+  }
+
+  function onWishSubmit(event) {
+    event.preventDefault();
+    if (submitted || !wishText) return;
+    const text = wishText.value.trim();
+    if (!text) { if (feedback) feedback.textContent = 'Write a wish before you send it into the sky.'; wishText.focus(); return; }
+    if (text.length > MAX_WISH) { if (feedback) feedback.textContent = `Keep your wish to ${MAX_WISH} characters or fewer.`; return; }
+    const now = Date.now();
+    const signature = `${text.toLocaleLowerCase()}|${wishCategory?.value || 'other'}`;
+    if (signature === recentSubmission && now - recentSubmissionAt < 30000) {
+      if (feedback) feedback.textContent = 'That wish has just been released. Give it a moment to rise.';
+      return;
+    }
+    submitted = true; recentSubmission = signature; recentSubmissionAt = now;
+    if (wishSubmit) wishSubmit.disabled = true;
+    if (feedback) feedback.textContent = 'Your wish is now part of the sky. May 2027 bring it to life.';
+    const experienceStatus = $('#experienceStatus');
+    if (experienceStatus) experienceStatus.textContent = 'Your wish is rising into the sky.';
+    const wishEcho = $('#wishEcho');
+    if (wishEcho) wishEcho.textContent = `“${text}”`;
+    const reaction = $('#companionReaction');
+    if (reaction) reaction.textContent = 'There it goes. I’ll keep a little light on for it.';
+    previewLantern?.classList.add('is-releasing');
+    const item = { id: (window.crypto?.randomUUID?.() || `${now}-${Math.random().toString(36).slice(2)}`), text, category: wishCategory?.value || 'other', createdAt: new Date(now).toISOString() };
+    const saved = readSavedWishes();
+    const alreadyPresent = saved.some((wish) => wish.text.trim().toLocaleLowerCase() === text.toLocaleLowerCase() && wish.category === item.category && now - Date.parse(wish.createdAt) < 30000);
+    const stored = alreadyPresent || persistWishes([item, ...saved]);
+    if (!stored && feedback) feedback.textContent = 'Your wish is rising. This browser could not save a local copy.';
+    beginFlight(text);
+    window.setTimeout(() => { previewLantern?.classList.remove('is-releasing'); }, 900);
+    window.setTimeout(() => { $('#scene4')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }); }, reducedMotion ? 350 : 500);
+    window.setTimeout(() => { $('#scene5')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }); }, reducedMotion ? 2300 : 3500);
+    window.setTimeout(() => { submitted = false; if (wishSubmit) wishSubmit.disabled = false; }, 2300);
+  }
+  wishForm?.addEventListener('submit', onWishSubmit);
+  releaseButton?.addEventListener('click', () => {
+    if (wishForm) return;
+    onWishSubmit({ preventDefault() {} });
+  });
+  updateWishPreview();
+
+  $('#fireworkButton')?.addEventListener('click', () => {
+    const kinds = ['peony', 'willow', 'silver', 'blue', 'ring'];
+    launchFirework(kinds[(Math.random() * kinds.length) | 0], random(width * 0.16, width * 0.84), random(height * 0.14, height * 0.46));
+    if (Math.random() > 0.52) window.setTimeout(() => launchFirework('crackle', random(width * 0.2, width * 0.82), random(height * 0.18, height * 0.42)), 280);
+  });
+  $('#replayButton')?.addEventListener('click', () => {
+    wishFlight = null; finaleTime = -1; nextSceneFirework = 0; shells.length = 0; delayedBursts.length = 0;
+    window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+    const first = scenes[0]; if (first) setScene(0);
+  });
+
+  const archiveDialog = $('#archiveDialog');
+  const archivePass = $('#archivePass');
+  const gateStatus = $('#archiveGateStatus');
+  const archiveContent = $('#archiveContent');
+  const archiveSearch = $('#archiveSearch');
+  const archiveList = $('#archiveList');
+  const archiveCount = $('#archiveCount');
+  let archiveUnlocked = false;
+
+  function showDialog(dialog) {
+    if (!dialog) return;
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else { dialog.setAttribute('open', ''); dialog.setAttribute('aria-modal', 'true'); }
+  }
+  function closeDialog(dialog) {
+    if (!dialog) return;
+    if (typeof dialog.close === 'function' && dialog.open) dialog.close();
+    else dialog.removeAttribute('open');
+  }
+
+  $('#archiveOpen')?.addEventListener('click', () => {
+    showDialog(archiveDialog);
+    if (archiveUnlocked) renderArchive();
+    else window.setTimeout(() => archivePass?.focus(), 40);
+  });
+  $('#archiveClose')?.addEventListener('click', () => closeDialog(archiveDialog));
+  archiveDialog?.addEventListener('click', (event) => { if (event.target === archiveDialog) closeDialog(archiveDialog); });
+  archiveDialog?.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeDialog(archiveDialog); });
+  $('#archivePassToggle')?.addEventListener('click', (event) => {
+    if (!archivePass) return;
+    const reveal = archivePass.type === 'password'; archivePass.type = reveal ? 'text' : 'password';
+    event.currentTarget.setAttribute('aria-pressed', String(reveal));
+    event.currentTarget.setAttribute('aria-label', reveal ? 'Hide passcode' : 'Show passcode');
+  });
+  function unlockArchive() {
+    if (!archivePass) return;
+    if (archivePass.value === ARCHIVE_PASSCODE) {
+      archiveUnlocked = true;
+      if (gateStatus) gateStatus.textContent = '';
+      const gate = $('#archiveGate'); if (gate) gate.hidden = true;
+      if (archiveContent) archiveContent.hidden = false;
+      renderArchive(); archiveSearch?.focus();
+    } else {
+      if (gateStatus) gateStatus.textContent = 'That passcode did not match. Try again.';
+      archivePass.setAttribute('aria-invalid', 'true'); archivePass.select();
+    }
+  }
+  $('#archiveUnlock')?.addEventListener('click', unlockArchive);
+  archivePass?.addEventListener('input', () => { archivePass.removeAttribute('aria-invalid'); if (gateStatus) gateStatus.textContent = ''; });
+  archivePass?.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); unlockArchive(); } });
+
+  function makeArchiveRow(item) {
+    const listItem = document.createElement('li');
+    const row = document.createElement('article'); row.className = 'archive-entry';
+    const body = document.createElement('p'); body.className = 'archive-entry-text'; body.textContent = item.text;
+    const meta = document.createElement('div'); meta.className = 'archive-entry-meta';
+    const category = document.createElement('span'); category.textContent = String(item.category || 'other').replace(/^./, (letter) => letter.toUpperCase());
+    const time = document.createElement('time');
+    const date = new Date(item.createdAt);
+    if (!Number.isNaN(date.getTime())) { time.dateTime = date.toISOString(); time.textContent = date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
+    else time.textContent = 'Date unavailable';
+    meta.append(category, time);
+    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'archive-delete'; remove.textContent = 'Delete'; remove.setAttribute('aria-label', 'Delete this wish');
+    remove.addEventListener('click', () => {
+      const next = readSavedWishes().filter((wish) => wish.id !== item.id);
+      if (persistWishes(next)) renderArchive();
+      else if (gateStatus) gateStatus.textContent = 'Could not update this browser’s local archive.';
+    });
+    row.append(body, meta, remove);
+    listItem.append(row);
+    return listItem;
+  }
+
+  function archiveMessage(message) {
+    const item = document.createElement('li');
+    item.className = 'archive-empty-row';
+    const text = document.createElement('p'); text.className = 'archive-empty'; text.textContent = message;
+    item.append(text);
+    return item;
+  }
+
+  function renderArchive() {
+    if (!archiveList || !archiveUnlocked) return;
+    const query = (archiveSearch?.value || '').trim().toLocaleLowerCase();
+    const all = readSavedWishes().sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
+    const matched = all.filter((item) => `${item.text} ${item.category}`.toLocaleLowerCase().includes(query));
+    archiveList.replaceChildren();
+    if (archiveCount) archiveCount.textContent = query ? `${matched.length} of ${all.length} wishes` : `${all.length} ${all.length === 1 ? 'wish' : 'wishes'}`;
+    if (!all.length) {
+      archiveList.append(archiveMessage('No wishes are saved on this device yet.')); return;
+    }
+    if (!matched.length) {
+      archiveList.append(archiveMessage('No wishes match that search.')); return;
+    }
+    matched.forEach((item) => archiveList.append(makeArchiveRow(item)));
+  }
+  archiveSearch?.addEventListener('input', renderArchive);
+  $('#archiveClear')?.addEventListener('click', () => {
+    if (!archiveUnlocked) return;
+    const all = readSavedWishes();
+    if (!all.length) return;
+    if (window.confirm('Clear every wish saved on this device? This cannot be undone.')) {
+      if (persistWishes([])) renderArchive();
+      else if (gateStatus) gateStatus.textContent = 'Could not clear this browser’s local archive.';
+    }
+  });
+
+  document.querySelectorAll('a[href^="#scene"]').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      const target = $(link.getAttribute('href'));
+      if (target) { event.preventDefault(); target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }); }
+    });
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (frameId) cancelAnimationFrame(frameId);
+    audio.close();
+  }, { once: true });
+})();

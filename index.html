@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#030914">
+    <meta name="description" content="A quiet midnight ritual for sending a wish into the sky and welcoming 2027.">
+    <title>The Wishing Sky — 2027</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the experience</a>
+
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <div class="sky-vignette" aria-hidden="true"></div>
+
+    <header class="site-header">
+      <a class="wordmark" href="#scene1" aria-label="The Wishing Sky, beginning">
+        <span class="wordmark-mark" aria-hidden="true">✦</span>
+        <span>THE WISHING SKY</span>
+        <span class="wordmark-year">2027</span>
+      </a>
+      <nav class="story-nav" aria-label="Story scenes">
+        <a href="#scene1" aria-label="Scene one: The beginning"><span>01</span></a>
+        <a href="#scene2" aria-label="Scene two: Meet your companion"><span>02</span></a>
+        <a href="#scene3" aria-label="Scene three: Make a wish"><span>03</span></a>
+        <a href="#scene4" aria-label="Scene four: Release your wish"><span>04</span></a>
+        <a href="#scene5" aria-label="Scene five: New Year celebration"><span>05</span></a>
+      </nav>
+      <div class="header-tools">
+        <button class="icon-button sound-toggle" id="soundToggle" type="button" aria-pressed="false" aria-label="Enable sound">
+          <span class="sound-icon" aria-hidden="true">♪</span>
+          <span class="sound-label">Sound off</span>
+        </button>
+        <details class="audio-settings">
+          <summary class="icon-button audio-settings-toggle" aria-label="Audio settings">Levels</summary>
+          <div class="audio-settings-panel">
+            <p class="audio-settings-title">Sound levels</p>
+            <label class="volume-control" for="masterVolume"><span>Master</span><input id="masterVolume" type="range" min="0" max="1" step="0.01" value="0.72"></label>
+            <label class="volume-control" for="musicVolume"><span>Music</span><input id="musicVolume" type="range" min="0" max="1" step="0.01" value="0.48"></label>
+            <label class="volume-control" for="sfxVolume"><span>Effects</span><input id="sfxVolume" type="range" min="0" max="1" step="0.01" value="0.68"></label>
+            <button class="quiet-button mute-toggle" id="muteToggle" type="button" aria-pressed="false">Mute</button>
+          </div>
+        </details>
+        <button class="icon-button motion-toggle" id="motionToggle" type="button" aria-pressed="false" aria-label="Reduce decorative motion">
+          <span aria-hidden="true">◌</span>
+          <span class="motion-label">Motion</span>
+        </button>
+      </div>
+    </header>
+    <p class="sr-only" id="soundStatus" aria-live="polite">Sound is off.</p>
+
+    <main id="main" tabindex="-1">
+      <section class="scene scene-opening" id="scene1" aria-labelledby="opening-title" data-scene="opening">
+        <div class="scene-number" aria-hidden="true"><span>01</span><i></i><span>05</span></div>
+        <div class="opening-copy scene-content">
+          <p class="eyebrow"><span class="eyebrow-line"></span> A small ritual for the year ahead</p>
+          <h1 id="opening-title">Every New Beginning<br><em>Starts With A Wish.</em></h1>
+          <p class="lede">Before the year begins, let's send something beautiful into the universe.</p>
+          <a class="text-link" href="#scene2"><span>Meet the keeper of wishes</span><span aria-hidden="true">↘</span></a>
+        </div>
+        <div class="opening-art" aria-hidden="true">
+          <div class="horizon-glow"></div>
+          <div class="distant-lantern lantern-small"><span></span></div>
+          <div class="distant-lantern lantern-tiny"><span></span></div>
+          <div class="opening-companion companion-mini">
+            <svg viewBox="0 0 160 188" role="presentation" focusable="false">
+              <ellipse cx="80" cy="176" rx="39" ry="8" fill="#020711" opacity=".62"/>
+              <path d="M45 69C45 44 59 28 80 28s35 16 35 41v57c0 23-14 39-35 39s-35-16-35-39V69Z" fill="#d99b43"/>
+              <path d="M53 71c0-19 10-31 27-31s27 12 27 31v50c0 18-10 30-27 30s-27-12-27-30V71Z" fill="#ffcf79"/>
+              <path d="M58 77c0-16 8-27 22-27s22 11 22 27v39c0 16-8 26-22 26s-22-10-22-26V77Z" fill="#f4b955"/>
+              <path d="M48 83c-15 8-22 20-22 33 0 8 4 13 10 13s10-5 10-12M112 83c15 8 22 20 22 33 0 8-4 13-10 13s-10-5-10-12" fill="none" stroke="#dfa64e" stroke-width="9" stroke-linecap="round"/>
+              <ellipse cx="68" cy="91" rx="4.7" ry="6.2" fill="#19233a"/><ellipse cx="92" cy="91" rx="4.7" ry="6.2" fill="#19233a"/>
+              <circle cx="66.5" cy="89" r="1.5" fill="#fff1cc"/><circle cx="90.5" cy="89" r="1.5" fill="#fff1cc"/>
+              <path d="M73 104q7 7 14 0" fill="none" stroke="#9a572f" stroke-width="2.5" stroke-linecap="round"/>
+              <path d="M69 137v17m22-17v17" stroke="#cf8b35" stroke-width="7" stroke-linecap="round"/>
+              <path d="M66 158q14 7 28 0" fill="none" stroke="#ffe7af" stroke-width="3" opacity=".85"/>
+              <path d="M62 55q18-11 36 0" fill="none" stroke="#ffecb3" stroke-width="3" opacity=".55"/>
+            </svg>
+          </div>
+          <span class="art-caption">The sky is listening</span>
+        </div>
+        <a class="scroll-cue" href="#scene2" aria-label="Scroll to meet your companion"><span class="scroll-cue-line"></span><span>Scroll to begin</span></a>
+        <span class="scene-coordinate" aria-hidden="true">23° 48′ 00″ N &nbsp; / &nbsp; 90° 24′ 00″ E</span>
+      </section>
+
+      <section class="scene scene-companion" id="scene2" aria-labelledby="companion-title" data-scene="encounter">
+        <div class="scene-number" aria-hidden="true"><span>02</span><i></i><span>05</span></div>
+        <div class="companion-stage scene-content">
+          <div class="companion-wrap" id="companion" aria-hidden="true">
+            <div class="companion-aura"></div>
+            <svg class="companion-svg" viewBox="0 0 240 290" role="img" aria-label="A little golden wishing companion">
+              <ellipse class="companion-shadow" cx="120" cy="274" rx="67" ry="12" fill="#020711" opacity=".7"/>
+              <path class="companion-arm companion-arm-left" d="M66 146C39 158 32 181 38 200" fill="none" stroke="#d79438" stroke-width="18" stroke-linecap="round"/>
+              <path class="companion-arm companion-arm-right" d="M174 146c27 12 34 35 28 54" fill="none" stroke="#d79438" stroke-width="18" stroke-linecap="round"/>
+              <path d="M58 103c0-47 24-74 62-74s62 27 62 74v95c0 47-24 72-62 72s-62-25-62-72v-95Z" fill="#d9973d"/>
+              <path d="M70 104c0-37 19-59 50-59s50 22 50 59v87c0 37-19 57-50 57s-50-20-50-57v-87Z" fill="#ffce77"/>
+              <path d="M80 112c0-29 15-47 40-47s40 18 40 47v70c0 30-15 46-40 46s-40-16-40-46v-70Z" fill="#f2b653"/>
+              <path d="M62 125c-14 11-21 24-21 38 0 10 5 16 12 16s12-6 12-15M178 125c14 11 21 24 21 38 0 10-5 16-12 16s-12-6-12-15" fill="none" stroke="#e2a64c" stroke-width="13" stroke-linecap="round"/>
+              <ellipse class="companion-eye companion-eye-left" cx="101" cy="132" rx="7" ry="9" fill="#18233b"/><ellipse class="companion-eye companion-eye-right" cx="139" cy="132" rx="7" ry="9" fill="#18233b"/>
+              <circle cx="99" cy="129" r="2.5" fill="#fff1ca"/><circle cx="137" cy="129" r="2.5" fill="#fff1ca"/>
+              <ellipse cx="87" cy="151" rx="8" ry="4" fill="#e88e6a" opacity=".45"/><ellipse cx="153" cy="151" rx="8" ry="4" fill="#e88e6a" opacity=".45"/>
+              <path class="companion-mouth" d="M108 157q12 12 24 0" fill="none" stroke="#9c572d" stroke-width="3" stroke-linecap="round"/>
+              <path d="M103 231v20m34-20v20" stroke="#cc8735" stroke-width="11" stroke-linecap="round"/>
+              <path d="M95 254q25 10 50 0" fill="none" stroke="#fff0c4" stroke-width="4" stroke-linecap="round" opacity=".8"/>
+              <path d="M92 77q28-15 56 0" fill="none" stroke="#fff0ba" stroke-width="4" opacity=".52"/>
+              <path d="M108 29q12-18 24 0" fill="none" stroke="#ffd77c" stroke-width="4"/>
+              <circle cx="120" cy="18" r="5" fill="#ffe8a7"/>
+            </svg>
+            <span class="companion-spark companion-spark-one" aria-hidden="true">✦</span>
+            <span class="companion-spark companion-spark-two" aria-hidden="true">✧</span>
+          </div>
+          <div class="dialogue-block">
+            <p class="eyebrow"><span class="eyebrow-line"></span> Your guide through the midnight</p>
+            <h2 id="companion-title">Hello, dreamer!<br><em>Have you made your wish for 2027?</em></h2>
+            <p class="body-copy">This little keeper knows the way to the wishing sky. Take a breath, think of what matters, and tell them what you hope to carry into the new year.</p>
+            <a class="text-link" href="#scene3"><span>Let's make a wish</span><span aria-hidden="true">↘</span></a>
+          </div>
+        </div>
+        <span class="scene-coordinate" aria-hidden="true">A MOMENT OF QUIET BEFORE MIDNIGHT</span>
+      </section>
+
+      <section class="scene scene-wish" id="scene3" aria-labelledby="wish-title" data-scene="wishbox">
+        <div class="scene-number" aria-hidden="true"><span>03</span><i></i><span>05</span></div>
+        <div class="wish-layout scene-content">
+          <div class="wish-intro">
+            <p class="eyebrow"><span class="eyebrow-line"></span> Make it yours</p>
+            <h2 id="wish-title">A wish begins<br><em>with a few words.</em></h2>
+            <p class="body-copy">Write what you hope for. Your words stay yours; only you can open this device's wish archive.</p>
+            <div class="companion-note">
+              <div class="note-star" aria-hidden="true">✦</div>
+              <p id="companionReaction" aria-live="polite">I'll keep your wish safe until it's ready to fly.</p>
+            </div>
+          </div>
+          <div class="wish-panel">
+            <div class="wish-panel-heading"><span>THE WISHBOX</span><span class="panel-index">01 / 01</span></div>
+            <form id="wishForm" novalidate>
+              <label class="field-label" for="wishText">Your wish <span>— anonymous</span></label>
+              <textarea id="wishText" name="wish" maxlength="220" rows="4" placeholder="In 2027, I hope to…" aria-describedby="wishCount wishFeedback" required></textarea>
+              <div class="field-meta"><span class="field-hint">A few honest words are enough.</span><span id="wishCount" class="character-count">0 / 220</span></div>
+              <label class="field-label category-label" for="wishCategory">What does your wish hold?</label>
+              <select id="wishCategory" name="category">
+                <option value="happiness">Happiness</option>
+                <option value="love">Love</option>
+                <option value="family">Family</option>
+                <option value="success">Success</option>
+                <option value="dreams">Dreams</option>
+                <option value="other">Something else</option>
+              </select>
+              <div class="preview-row">
+                <div class="preview-lantern-wrap" aria-hidden="true">
+                  <div class="preview-lantern" id="previewLantern"><span class="lantern-cap"></span><span class="lantern-shell"></span><span class="lantern-basket"></span></div>
+                  <span class="preview-glow"></span>
+                </div>
+                <p class="preview-copy">Your Fanush will glow<br>brighter as you write.</p>
+                <button class="quiet-button" id="randomWish" type="button">Need a spark? <span aria-hidden="true">↗</span></button>
+              </div>
+              <p class="form-feedback" id="wishFeedback" aria-live="polite"></p>
+              <button class="primary-button" id="releaseWish" type="submit"><span>Release my wish</span><span class="button-star" aria-hidden="true">✦</span></button>
+              <p class="privacy-note"><span aria-hidden="true">◈</span> Anonymous · Saved only in this browser</p>
+            </form>
+          </div>
+        </div>
+        <span class="scene-coordinate" aria-hidden="true">HOLD A THOUGHT. LET IT BECOME LIGHT.</span>
+      </section>
+
+      <section class="scene scene-release" id="scene4" aria-labelledby="release-title" data-scene="release">
+        <div class="scene-number" aria-hidden="true"><span>04</span><i></i><span>05</span></div>
+        <div class="release-content scene-content">
+          <div class="release-art" aria-hidden="true">
+            <div class="release-ring release-ring-one"></div><div class="release-ring release-ring-two"></div>
+            <div class="release-lantern"><span class="release-lantern-glow"></span><span class="release-lantern-shell"></span><span class="release-lantern-basket"></span></div>
+            <div class="wish-trail"></div>
+            <span class="release-star release-star-a">✦</span><span class="release-star release-star-b">✧</span><span class="release-star release-star-c">·</span>
+          </div>
+          <div class="release-copy">
+            <p class="eyebrow"><span class="eyebrow-line"></span> A light carried into tomorrow</p>
+            <h2 id="release-title">Your wish is now<br><em>part of the sky.</em></h2>
+            <p class="release-wish-echo" id="wishEcho" aria-live="polite"></p>
+            <p class="body-copy">May 2027 bring it to life.</p>
+            <a class="text-link" href="#scene5"><span>Welcome the new year</span><span aria-hidden="true">↘</span></a>
+          </div>
+        </div>
+        <span class="scene-coordinate" aria-hidden="true">SOMEWHERE ABOVE THE EVERYDAY</span>
+      </section>
+
+      <section class="scene scene-finale" id="scene5" aria-labelledby="finale-title" data-scene="finale">
+        <div class="scene-number" aria-hidden="true"><span>05</span><i></i><span>05</span></div>
+        <div class="finale-content scene-content">
+          <p class="eyebrow"><span class="eyebrow-line"></span> A new orbit begins</p>
+          <p class="finale-kicker">THE WISHING SKY PRESENTS</p>
+          <h2 id="finale-title">Happy New<br><em>Year 2027</em></h2>
+          <div class="finale-rule"><span></span><i aria-hidden="true">✦</i><span></span></div>
+          <p class="finale-message">May your wishes find their way to reality. May your heart find peace, your efforts find success, and your life find endless reasons to smile.</p>
+          <div class="finale-actions">
+            <button class="primary-button finale-firework-button" id="fireworkButton" type="button"><span>Make a little more magic</span><span class="button-star" aria-hidden="true">✦</span></button>
+            <button class="text-button" id="replayButton" type="button"><span aria-hidden="true">↺</span> Begin again</button>
+          </div>
+        </div>
+        <div class="finale-footer"><span>WITH HOPE, FOR EVERYTHING AHEAD</span><span>2027 &nbsp;·&nbsp; THE WISHING SKY</span></div>
+      </section>
+    </main>
+
+    <button class="archive-open" id="archiveOpen" type="button"><span aria-hidden="true">✦</span><span>Wish archive</span><i aria-hidden="true"></i></button>
+
+    <dialog class="archive-dialog" id="archiveDialog" aria-labelledby="archiveTitle">
+      <div class="archive-modal">
+        <button class="dialog-close" id="archiveClose" type="button" aria-label="Close wish archive">×</button>
+        <div class="archive-heading">
+          <p class="eyebrow"><span class="eyebrow-line"></span> A private constellation</p>
+          <h2 id="archiveTitle">Wish <em>archive</em></h2>
+          <p class="archive-local-note">Saved only in this browser. Wishes are not uploaded or shared.</p>
+        </div>
+        <section class="archive-gate" id="archiveGate" aria-labelledby="archiveGateTitle">
+          <h3 id="archiveGateTitle">A little privacy, by passcode</h3>
+          <p>This passcode is a casual screen on this device, not server security.</p>
+          <label class="field-label" for="archivePass">Archive passcode</label>
+          <div class="password-row">
+            <input id="archivePass" name="archive-pass" type="password" inputmode="numeric" autocomplete="current-password" aria-describedby="archiveGateStatus">
+            <button class="quiet-button password-toggle" id="archivePassToggle" type="button" aria-pressed="false">Show</button>
+          </div>
+          <p class="form-feedback" id="archiveGateStatus" aria-live="polite"></p>
+          <button class="primary-button archive-unlock" id="archiveUnlock" type="button"><span>Open archive</span><span class="button-star" aria-hidden="true">✦</span></button>
+        </section>
+        <section class="archive-content" id="archiveContent" aria-label="Saved wishes" hidden>
+          <div class="archive-toolbar">
+            <label class="sr-only" for="archiveSearch">Search wishes</label>
+            <input id="archiveSearch" type="search" placeholder="Search your wishes" autocomplete="off">
+            <span class="archive-count" id="archiveCount" aria-live="polite">0 wishes</span>
+          </div>
+          <div class="archive-list-wrap">
+            <ul id="archiveList" class="archive-list" aria-live="polite"></ul>
+          </div>
+          <div class="archive-footer">
+            <p>Newest wishes appear first. Only this browser can see them.</p>
+            <button class="text-button archive-clear" id="archiveClear" type="button">Clear archive</button>
+          </div>
+        </section>
+      </div>
+    </dialog>
+
+    <div class="sr-only" aria-live="polite" id="experienceStatus"></div>
+  </body>
+</html>
