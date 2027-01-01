@@ -315,13 +315,18 @@
       shell.vy += 18 * frameDelta;
       shell.trailAge -= frameDelta;
       if (shell.trailAge <= 0) {
-        shell.trailAge = 0.042;
-        emitParticle(shell.x, shell.y, { type: 'spark', vx: random(-8, 8), vy: random(38, 82), color: shell.color, radius: random(0.8, 1.6), life: random(0.2, 0.45), drag: 0.98, opacity: 0.82, shape: 'streak' });
+        shell.trailAge = 0.028;
+        emitParticle(shell.x, shell.y, { type: 'spark', vx: random(-12, 12), vy: random(42, 96), color: shell.color, radius: random(0.85, 1.85), life: random(0.24, 0.52), drag: 0.978, opacity: 0.9, shape: 'streak', glow: true });
       }
-      ctx.globalAlpha = 0.95;
-      ctx.fillStyle = '#fff1ca';
-      ctx.beginPath(); ctx.arc(shell.x, shell.y, 2.2, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const headGlow = ctx.createRadialGradient(shell.x, shell.y, 0, shell.x, shell.y, 8);
+      headGlow.addColorStop(0, 'rgba(255, 250, 226, .98)');
+      headGlow.addColorStop(0.24, `rgba(${shell.color}, .72)`);
+      headGlow.addColorStop(1, `rgba(${shell.color}, 0)`);
+      ctx.fillStyle = headGlow; ctx.beginPath(); ctx.arc(shell.x, shell.y, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff8df'; ctx.beginPath(); ctx.arc(shell.x, shell.y, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
       if (shell.y <= shell.targetY || shell.age > shell.maxLife) {
         burst(shell.x, shell.y, shell.kind, shell.color);
         shells.splice(i, 1);
@@ -332,20 +337,22 @@
   function drawShells() { updateShells(); }
 
   function burst(x, y, kind = 'peony', color = '255, 202, 119') {
-    const count = Math.min(Math.round(limits().burst * (kind === 'finale' ? 1.55 : kind === 'willow' ? 1.38 : 1.22)), limits().maxParticles - particles.length);
+    const count = Math.min(Math.round(limits().burst * (kind === 'finale' ? 1.72 : kind === 'willow' ? 1.48 : 1.32)), limits().maxParticles - particles.length);
     if (count <= 0) return;
     const palette = kind === 'blue' ? ['112, 190, 255', '183, 220, 255', '232, 245, 255', '255, 255, 255'] : kind === 'silver' ? ['190, 211, 255', '226, 235, 255', '255, 255, 255', '255, 219, 143'] : kind === 'willow' ? ['255, 207, 121', '255, 229, 174', '255, 246, 216'] : [color, '255, 228, 176', '255, 243, 220', '255, 255, 239'];
     const rings = kind === 'ring';
+    const chrysanthemum = kind === 'finale';
+    const phase = random(0, Math.PI * 2);
     for (let i = 0; i < count; i += 1) {
-      const angle = rings ? (i / count) * Math.PI * 2 : random(0, Math.PI * 2);
-      const speed = rings ? random(88, 105) : random(kind === 'willow' ? 72 : 48, kind === 'willow' ? 175 : 144);
+      const angle = (rings || chrysanthemum) ? phase + (i / count) * Math.PI * 2 : random(0, Math.PI * 2);
+      const speed = rings ? random(94, 122) : chrysanthemum ? random(74, 194) : random(kind === 'willow' ? 72 : 48, kind === 'willow' ? 185 : 156);
       const shade = palette[(Math.random() * palette.length) | 0];
       emitParticle(x, y, {
         type: kind === 'willow' ? 'ember' : 'spark', angle, speed,
         ay: kind === 'willow' ? 68 : random(12, 40), drag: kind === 'willow' ? 0.991 : 0.982,
-        radius: random(1.05, kind === 'crackle' ? 3.1 : 2.65), color: shade,
-        life: random(kind === 'willow' ? 2.0 : 1.0, kind === 'willow' ? 3.5 : 2.05),
-        opacity: random(0.68, 1), shape: Math.random() < 0.32 ? 'star' : 'dot', spin: random(-2.5, 2.5), glow: true,
+        radius: random(1.05, kind === 'crackle' ? 3.1 : chrysanthemum ? 3.05 : 2.65), color: shade,
+        life: random(kind === 'willow' ? 2.15 : chrysanthemum ? 1.35 : 1.0, kind === 'willow' ? 3.8 : chrysanthemum ? 2.55 : 2.05),
+        opacity: random(0.72, 1), shape: Math.random() < (chrysanthemum ? 0.48 : 0.32) ? 'star' : 'dot', spin: random(-2.5, 2.5), glow: true,
       });
     }
     flash(x, y, kind === 'finale' ? 60 : 34);
@@ -421,7 +428,8 @@
         const index = nextSceneFirework;
         const kinds = ['peony', 'willow', 'blue', 'silver', 'ring', 'willow', 'peony', 'finale', 'finale'];
         launchFirework(kinds[index], random(width * 0.17, width * 0.84), random(height * (index > 5 ? 0.12 : 0.18), height * 0.46));
-        if (index > 4 && Math.random() > 0.5) launchFirework(index % 2 ? 'silver' : 'crackle', random(width * 0.12, width * 0.88), random(height * 0.2, height * 0.53));
+        if (index > 3 && Math.random() > 0.24) launchFirework(index % 2 ? 'silver' : 'blue', random(width * 0.12, width * 0.88), random(height * 0.16, height * 0.52));
+        if (index > 6 && Math.random() > 0.62) launchFirework('ring', random(width * 0.18, width * 0.82), random(height * 0.14, height * 0.42));
         nextSceneFirework += 1;
       }
       if (finaleTime > 13 && nextSceneFirework >= sceneFireworkTimes.length && Math.random() < dt * 0.55) {
@@ -745,6 +753,28 @@
       if (soundStatus) soundStatus.textContent = turnOn ? (muted ? 'Sound is muted.' : 'Sound is on.') : 'Sound is off.';
     });
   }
+
+  // Browsers block audible autoplay. Start the soundtrack on the visitor's first real interaction.
+  function startSoundtrackFromGesture() {
+    if (isSoundEnabled) return;
+    if (!audio.toggle(true)) return;
+    if (soundToggle) {
+      soundToggle.setAttribute('aria-pressed', 'true');
+      soundToggle.classList.add('is-on');
+      const label = $('.sound-label', soundToggle);
+      if (label) label.textContent = 'Sound on';
+      soundToggle.setAttribute('aria-label', 'Disable sound');
+    }
+    if (soundStatus) soundStatus.textContent = 'Music is playing.';
+  }
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('#soundToggle')) return;
+    startSoundtrackFromGesture();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.repeat || ['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(event.key)) return;
+    startSoundtrackFromGesture();
+  });
 
   [['masterVolume', 'master'], ['musicVolume', 'music'], ['sfxVolume', 'sfx']].forEach(([id, bus]) => {
     const control = $(`#${id}`);
