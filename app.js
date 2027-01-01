@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   'use strict';
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -312,7 +312,7 @@
     for (let i = shells.length - 1; i >= 0; i -= 1) {
       const shell = shells[i]; shell.age += frameDelta;
       shell.x += shell.vx * frameDelta; shell.y += shell.vy * frameDelta;
-      shell.vy += 18 * frameDelta;
+      shell.vy += 38 * frameDelta;
       shell.trailAge -= frameDelta;
       if (shell.trailAge <= 0) {
         shell.trailAge = 0.028;
@@ -349,10 +349,10 @@
       const shade = palette[(Math.random() * palette.length) | 0];
       emitParticle(x, y, {
         type: kind === 'willow' ? 'ember' : 'spark', angle, speed,
-        ay: kind === 'willow' ? 68 : random(12, 40), drag: kind === 'willow' ? 0.991 : 0.982,
+        ay: kind === 'willow' ? 76 : random(34, 58), drag: kind === 'willow' ? 0.994 : 0.989,
         radius: random(1.05, kind === 'crackle' ? 3.1 : chrysanthemum ? 3.05 : 2.65), color: shade,
         life: random(kind === 'willow' ? 2.15 : chrysanthemum ? 1.35 : 1.0, kind === 'willow' ? 3.8 : chrysanthemum ? 2.55 : 2.05),
-        opacity: random(0.72, 1), shape: Math.random() < (chrysanthemum ? 0.48 : 0.32) ? 'star' : 'dot', spin: random(-2.5, 2.5), glow: true,
+        opacity: random(0.72, 1), shape: Math.random() < (chrysanthemum ? 0.34 : 0.2) ? 'star' : 'dot', spin: random(-2.5, 2.5), glow: true,
       });
     }
     flash(x, y, kind === 'finale' ? 60 : 34);
@@ -378,8 +378,8 @@
     const startX = clamp(targetX + random(-width * 0.2, width * 0.2), 24, width - 24);
     const startY = height + 12;
     const distance = startY - targetY;
-    const duration = clamp(distance / random(260, 350), 1.1, 2.1);
-    shells.push({ x: startX, y: startY, vx: (targetX - startX) / duration, vy: -distance / duration, targetY, age: 0, maxLife: duration + 0.5, trailAge: 0, kind, color });
+    const duration = clamp(distance / random(320, 390), 0.95, 1.8);
+    shells.push({ x: startX, y: startY, vx: (targetX - startX) / duration, vy: -distance / duration - 19 * duration, targetY, age: 0, maxLife: duration + 0.55, trailAge: 0, kind, color });
     audio.launch();
   }
 
@@ -550,7 +550,7 @@
     const mozartFallbackUrl = 'https://upload.wikimedia.org/wikipedia/commons/d/dc/W._A._Mozart_-_Andante_from_Piano_Concerto_K_467_b._1-23_fading.ogg';
     const recordedFireworkUrl = 'https://upload.wikimedia.org/wikipedia/commons/e/e9/Explosions-LS100152.ogg';
     let masterLevel = 0.74;
-    let musicLevel = 0.22;
+    let musicLevel = 0.16;
     let sfxLevel = 0.55;
     let muted = false;
     const padChords = [
@@ -566,7 +566,7 @@
         mozartAudio = new Audio(mozartRecordingUrl);
         mozartAudio.preload = 'none';
         mozartAudio.loop = true;
-        mozartAudio.volume = clamp(masterLevel * musicLevel * 0.82, 0, 1);
+        mozartAudio.volume = clamp(masterLevel * musicLevel * 0.42, 0, 1);
         mozartAudio.addEventListener('error', () => {
           if (mozartAudio && mozartAudio.src !== mozartFallbackUrl) {
             mozartAudio.src = mozartFallbackUrl;
@@ -658,11 +658,11 @@
       if (bus === 'master') {
         masterLevel = value;
         if (master && audioContext) master.gain.setTargetAtTime(isSoundEnabled && !muted ? value : 0, now, 0.12);
-        if (mozartAudio) mozartAudio.volume = clamp(masterLevel * musicLevel * 0.82, 0, 1);
+        if (mozartAudio) mozartAudio.volume = clamp(masterLevel * musicLevel * 0.42, 0, 1);
       } else if (bus === 'music') {
         musicLevel = value;
         if (musicBus && audioContext) musicBus.gain.setTargetAtTime(value, now, 0.12);
-        if (mozartAudio) mozartAudio.volume = clamp(masterLevel * musicLevel * 0.82, 0, 1);
+        if (mozartAudio) mozartAudio.volume = clamp(masterLevel * musicLevel * 0.42, 0, 1);
       } else {
         sfxLevel = value;
         if (fxBus && audioContext) fxBus.gain.setTargetAtTime(value, now, 0.12);
@@ -680,7 +680,7 @@
           else {
             this.setScene(sceneIndex);
             if (mozartAudio) {
-              mozartAudio.volume = clamp(masterLevel * musicLevel * 0.82, 0, 1);
+              mozartAudio.volume = clamp(masterLevel * musicLevel * 0.42, 0, 1);
               mozartAudio.play().catch(() => {});
             }
           }
@@ -702,27 +702,29 @@
         window.setTimeout(() => tone(783.99, 0.52, { volume: 0.025, type: 'sine', pan: random(-0.25, 0.25) }), 85);
       },
       ignition() { tone(145, 0.72, { endFrequency: 430, volume: 0.05, type: 'sine' }); noise(0.035, 0.2, 1750); },
-      launch() { noise(0.026, 0.62, 520, 'lowpass'); tone(82, 0.74, { endFrequency: 248, volume: 0.038, type: 'sine' }); },
+      launch() { noise(0.055, 0.78, 680, 'lowpass'); noise(0.018, 0.42, 1500, 'highpass'); tone(62, 0.92, { endFrequency: 210, volume: 0.044, type: 'sine' }); },
       explosion(crackle = false) {
         if (!isSoundEnabled || !ensure()) return;
         const burstNow = performance.now();
-        if (!crackle && burstNow - lastRecordedBurstAt > 420 && recordedFireworkAudio) {
+        if (!crackle && burstNow - lastRecordedBurstAt > 240 && recordedFireworkAudio) {
           lastRecordedBurstAt = burstNow;
           const clip = recordedFireworkAudio.cloneNode();
-          clip.volume = clamp(masterLevel * sfxLevel * 0.34, 0, 1);
+          clip.volume = clamp(masterLevel * sfxLevel * 0.3, 0, 1);
           clip.play().catch(() => {});
           clip.addEventListener('ended', () => clip.remove(), { once: true });
         }
         if (crackle) { noise(0.034, 0.075, 2200); tone(780 + random(0, 700), 0.11, { volume: 0.018, type: 'square', pan: random(-0.75, 0.75) }); return; }
-        noise(0.065, 0.42, 720, 'lowpass');
-        tone(54 + random(0, 12), 0.48, { endFrequency: 32, volume: 0.036, type: 'sine' });
+        noise(0.09, 0.52, 860, 'lowpass');
+        noise(0.026, 0.19, 2600, 'highpass');
+        tone(48 + random(0, 12), 0.62, { endFrequency: 28, volume: 0.048, type: 'sine' });
       },
+      wishMade() { if (!isSoundEnabled || !ensure()) return; tone(392, 1.15, { endFrequency: 523.25, volume: 0.024, type: 'sine', pan: -0.12 }); window.setTimeout(() => tone(587.33, 1.35, { endFrequency: 783.99, volume: 0.018, type: 'sine', pan: 0.12 }), 180); },
       release() { tone(174.61, 1.45, { endFrequency: 698.46, volume: 0.045, type: 'sine' }); window.setTimeout(() => tone(523.25, 0.9, { volume: 0.022 }), 280); },
       volume(bus, value) { setLevel(bus, value); },
       mute(on) {
         muted = on;
         if (master && audioContext) master.gain.setTargetAtTime(isSoundEnabled && !muted ? masterLevel : 0, audioContext.currentTime, 0.12);
-        if (mozartAudio) mozartAudio.volume = isSoundEnabled && !muted ? clamp(masterLevel * musicLevel * 0.82, 0, 1) : 0;
+        if (mozartAudio) mozartAudio.volume = isSoundEnabled && !muted ? clamp(masterLevel * musicLevel * 0.42, 0, 1) : 0;
       },
       suspend() { if (audioContext?.state === 'running') audioContext.suspend().catch(() => {}); },
       resume() {
@@ -882,7 +884,7 @@
     const startY = rect ? rect.top + rect.height / 2 : height * 0.62;
     wishFlight = { startX, startY, controlX: startX + random(-70, 70), controlY: height * 0.42, endX: clamp(startX + random(-width * 0.2, width * 0.2), 30, width - 30), endY: height * 0.1, duration: reducedMotion ? 2.1 : 5.1, age: 0, size: Math.max(18, Math.min(34, width * 0.045)), text };
     for (let i = 0; i < 24; i += 1) emitParticle(startX, startY, { type: 'spark', angle: random(0, Math.PI * 2), speed: random(16, 110), life: random(0.3, 1.1), radius: random(0.8, 2.1), color: '255, 210, 123', shape: Math.random() < 0.5 ? 'star' : 'dot' });
-    audio.ignition(); audio.release();
+    audio.wishMade(); audio.ignition(); audio.release();
   }
 
   function onWishSubmit(event) {
@@ -913,6 +915,7 @@
     const alreadyPresent = saved.some((wish) => wish.text.trim().toLocaleLowerCase() === text.toLocaleLowerCase() && wish.category === item.category && now - Date.parse(wish.createdAt) < 30000);
     const stored = alreadyPresent || persistWishes([item, ...saved]);
     if (!stored && feedback) feedback.textContent = 'Your wish is rising. This browser could not save a local copy.';
+    startSoundtrackFromGesture();
     beginFlight(text);
     window.setTimeout(() => { previewLantern?.classList.remove('is-releasing'); }, 900);
     window.setTimeout(() => { $('#scene4')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }); }, reducedMotion ? 350 : 500);
