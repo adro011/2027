@@ -801,6 +801,9 @@ main { z-index: 3; }
 .archive-open > span:first-child { font-size: .86rem; }
 .archive-open:hover, .archive-open:focus-visible { opacity: 1; border-color: rgba(255, 224, 160, .62); background: rgba(8, 18, 34, .92); color: var(--cream); transform: scale(1.08); }
 .archive-open:focus-visible { outline-offset: 3px; }
-:root { font-family: 'Segoe UI Variable', 'Avenir Next', 'Aptos', system-ui, sans-serif; }
-h1, h2, .wordmark { font-family: 'Segoe UI Variable Display', 'Aptos Display', 'Avenir Next', system-ui, sans-serif; }
+:root { font-family: 'DM Sans', 'Avenir Next', 'Segoe UI', system-ui, sans-serif; }
+h1, h2, h3, .wordmark { font-family: 'Manrope', 'Avenir Next', 'Segoe UI', system-ui, sans-serif; font-optical-sizing: auto; }
+body { text-rendering: optimizeLegibility; font-kerning: normal; }
+@supports (font-variation-settings: normal) { h1, h2, h3, .wordmark { font-variation-settings: 'wght' 500; } }
+@media (max-width: 600px) { h1, h2 { overflow-wrap: anywhere; } }
 @media (prefers-reduced-motion: reduce) { .archive-open { transition: none; } }

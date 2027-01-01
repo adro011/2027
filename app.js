@@ -51,11 +51,12 @@
   const delayedBursts = [];
   const lanterns = [];
   const stars = [];
+  const constellationEdges = [];
   const shootingStars = [];
   const lanternSprites = new Map();
   let lastManualFireworkAt = 0;
   let lastCompanionReactionAt = 0;
-  const sceneFireworkTimes = [0.8, 2.05, 3.25, 4.55, 5.75, 7.0, 8.25, 9.4, 10.4];
+  const sceneFireworkTimes = [0.65, 1.55, 2.55, 3.55, 4.55, 5.45, 6.35, 7.25, 8.15, 9.05, 10.0, 10.9, 11.8];
   let nextSceneFirework = 0;
 
   const qualityLimits = {
@@ -92,6 +93,17 @@
     stars.length = 0;
     for (let i = 0; i < count; i += 1) {
       stars.push({ x: Math.random() * width, y: Math.random() * height, size: random(0.35, 1.35), phase: random(0, Math.PI * 2), speed: random(0.3, 1.1), depth: random(0.12, 0.85), hue: Math.random() < 0.18 ? 39 : 210 });
+    }
+    constellationEdges.length = 0;
+    const constellationCount = Math.min(quality === 'eco' ? 4 : 9, Math.floor(stars.length / 4));
+    for (let group = 0; group < constellationCount; group += 1) {
+      const anchor = stars[(group * 17 + 3) % stars.length];
+      const nearby = stars.map((star, index) => ({ star, index, distance: Math.hypot(star.x - anchor.x, star.y - anchor.y) }))
+        .filter((item) => item.distance > 8 && item.distance < Math.min(width, height) * 0.34)
+        .sort((a, b) => a.distance - b.distance).slice(0, 3);
+      let previous = anchor;
+      nearby.forEach(({ star }) => { constellationEdges.push({ from: previous, to: star, phase: random(0, Math.PI * 2) }); previous = star; });
+      if (nearby.length > 1) constellationEdges.push({ from: nearby[nearby.length - 1].star, to: anchor, phase: random(0, Math.PI * 2) });
     }
     const dustCount = limits().dust;
     while (particles.length < dustCount) {
@@ -159,7 +171,12 @@
       const w = bucket * 0.85; const h = bucket * 1.12;
       paint.beginPath(); paint.moveTo(-w * 0.54, -h * 0.56); paint.quadraticCurveTo(0, -h * 0.72, w * 0.54, -h * 0.56);
       paint.lineTo(w * 0.42, h * 0.48); paint.quadraticCurveTo(0, h * 0.65, -w * 0.42, h * 0.48); paint.closePath();
-      paint.fillStyle = 'rgba(255, 191, 94, .8)'; paint.fill(); paint.strokeStyle = 'rgba(255, 235, 186, .58)'; paint.lineWidth = 0.7; paint.stroke();
+      const silk = paint.createLinearGradient(-w * 0.5, 0, w * 0.5, 0);
+      silk.addColorStop(0, 'rgba(255, 157, 54, .68)'); silk.addColorStop(0.34, 'rgba(255, 236, 177, .96)'); silk.addColorStop(0.68, 'rgba(255, 188, 78, .88)'); silk.addColorStop(1, 'rgba(190, 104, 34, .64)');
+      paint.fillStyle = silk; paint.fill(); paint.strokeStyle = 'rgba(255, 235, 186, .72)'; paint.lineWidth = 0.8; paint.stroke();
+      paint.beginPath(); paint.moveTo(-w * 0.48, -h * 0.42); paint.lineTo(-w * 0.38, h * 0.43); paint.moveTo(0, -h * 0.55); paint.lineTo(0, h * 0.52); paint.moveTo(w * 0.48, -h * 0.42); paint.lineTo(w * 0.38, h * 0.43); paint.strokeStyle = 'rgba(255, 244, 211, .24)'; paint.lineWidth = Math.max(0.45, bucket * 0.025); paint.stroke();
+      const flame = paint.createRadialGradient(0, h * 0.18, 0, 0, h * 0.18, h * 0.34); flame.addColorStop(0, 'rgba(255, 255, 226, .95)'); flame.addColorStop(0.28, 'rgba(255, 220, 132, .55)'); flame.addColorStop(1, 'rgba(255, 170, 65, 0)');
+      paint.fillStyle = flame; paint.beginPath(); paint.ellipse(0, h * 0.18, w * 0.27, h * 0.3, 0, 0, Math.PI * 2); paint.fill();
       paint.beginPath(); paint.moveTo(-w * 0.36, h * 0.48); paint.lineTo(0, h * 0.72); paint.lineTo(w * 0.36, h * 0.48);
       paint.strokeStyle = 'rgba(255, 211, 137, .58)'; paint.stroke();
       paint.beginPath(); paint.ellipse(0, h * 0.34, w * 0.15, h * 0.1, 0, 0, Math.PI * 2);
@@ -220,6 +237,16 @@
       }
     }
     ctx.globalAlpha = 1;
+    if (!reducedMotion && quality !== 'eco') {
+      ctx.save(); ctx.lineWidth = 0.7;
+      for (const edge of constellationEdges) {
+        const pulse = 0.045 + (Math.sin(now * 0.42 + edge.phase) + 1) * 0.035;
+        ctx.strokeStyle = `rgba(174, 205, 238, ${pulse})`;
+        ctx.beginPath(); ctx.moveTo(edge.from.x + parallax.x * edge.from.depth, edge.from.y + parallax.y * edge.from.depth);
+        ctx.lineTo(edge.to.x + parallax.x * edge.to.depth, edge.to.y + parallax.y * edge.to.depth); ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     for (let i = shootingStars.length - 1; i >= 0; i -= 1) {
       const s = shootingStars[i];
@@ -305,9 +332,9 @@
   function drawShells() { updateShells(); }
 
   function burst(x, y, kind = 'peony', color = '255, 202, 119') {
-    const count = Math.min(limits().burst + (kind === 'willow' ? 8 : 0), limits().maxParticles - particles.length);
+    const count = Math.min(Math.round(limits().burst * (kind === 'finale' ? 1.55 : kind === 'willow' ? 1.38 : 1.22)), limits().maxParticles - particles.length);
     if (count <= 0) return;
-    const palette = kind === 'blue' ? ['183, 220, 255', '232, 245, 255', '255, 255, 255'] : kind === 'silver' ? ['226, 235, 255', '255, 255, 255', '255, 219, 143'] : [color, '255, 228, 176', '255, 243, 220'];
+    const palette = kind === 'blue' ? ['112, 190, 255', '183, 220, 255', '232, 245, 255', '255, 255, 255'] : kind === 'silver' ? ['190, 211, 255', '226, 235, 255', '255, 255, 255', '255, 219, 143'] : kind === 'willow' ? ['255, 207, 121', '255, 229, 174', '255, 246, 216'] : [color, '255, 228, 176', '255, 243, 220', '255, 255, 239'];
     const rings = kind === 'ring';
     for (let i = 0; i < count; i += 1) {
       const angle = rings ? (i / count) * Math.PI * 2 : random(0, Math.PI * 2);
@@ -316,9 +343,9 @@
       emitParticle(x, y, {
         type: kind === 'willow' ? 'ember' : 'spark', angle, speed,
         ay: kind === 'willow' ? 68 : random(12, 40), drag: kind === 'willow' ? 0.991 : 0.982,
-        radius: random(0.9, kind === 'crackle' ? 2.8 : 2.2), color: shade,
-        life: random(kind === 'willow' ? 1.55 : 0.85, kind === 'willow' ? 2.8 : 1.8),
-        opacity: random(0.62, 1), shape: Math.random() < 0.24 ? 'star' : 'dot', spin: random(-2.5, 2.5),
+        radius: random(1.05, kind === 'crackle' ? 3.1 : 2.65), color: shade,
+        life: random(kind === 'willow' ? 2.0 : 1.0, kind === 'willow' ? 3.5 : 2.05),
+        opacity: random(0.68, 1), shape: Math.random() < 0.32 ? 'star' : 'dot', spin: random(-2.5, 2.5), glow: true,
       });
     }
     flash(x, y, kind === 'finale' ? 60 : 34);
@@ -326,6 +353,7 @@
     if (kind !== 'crackle') {
       if (delayedBursts.length < 72) delayedBursts.push({ x: x + random(-25, 25), y: y + random(-22, 22), due: elapsed + 0.24, color: palette[0], kind: 'crackle' });
       if ((kind === 'finale' || kind === 'willow') && delayedBursts.length < 72) delayedBursts.push({ x: x + random(-36, 36), y: y - 26, due: elapsed + 0.53, color: palette[1], kind: 'peony' });
+      if (kind === 'finale' && delayedBursts.length < 72) delayedBursts.push({ x: x + random(-58, 58), y: y + random(-42, 42), due: elapsed + 0.82, color: palette[2], kind: 'willow' });
       delayedBursts.sort((a, b) => a.due - b.due);
     }
   }
@@ -512,8 +540,8 @@
     let sfxLevel = 0.55;
     let muted = false;
     const padChords = [
-      [65.41, 98, 130.81], [73.42, 110, 146.83], [82.41, 123.47, 164.81],
-      [87.31, 130.81, 174.61], [98, 146.83, 196],
+      [65.41, 98, 130.81, 196], [73.42, 110, 146.83, 220], [82.41, 123.47, 164.81, 246.94],
+      [87.31, 130.81, 174.61, 261.63], [98, 146.83, 196, 293.66],
     ];
 
     function build() {
@@ -535,7 +563,7 @@
         chord.forEach((frequency, index) => {
           const osc = audioContext.createOscillator(); const gain = audioContext.createGain();
           osc.type = index === 0 ? 'sine' : 'triangle'; osc.frequency.value = frequency;
-          gain.gain.value = index === 0 ? 0.42 : 0.16; osc.connect(gain); gain.connect(padGain); osc.start();
+          gain.gain.value = index === 0 ? 0.34 : index === 3 ? 0.065 : 0.13; osc.connect(gain); gain.connect(padGain); osc.start();
           padOscillators.push(osc);
         });
         const length = Math.floor(audioContext.sampleRate * 0.5);
