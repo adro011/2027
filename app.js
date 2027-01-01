@@ -535,6 +535,12 @@
     let echoFeedback = null;
     let echoGain = null;
     let lastEffectAt = 0;
+    let lastRecordedBurstAt = 0;
+    let mozartAudio = null;
+    let recordedFireworkAudio = null;
+    const mozartRecordingUrl = 'https://upload.wikimedia.org/wikipedia/commons/5/55/File-PDP-CH_-_Artur_Schnabel_with_the_London_Symphony_Orchestra_-_Malcolm_Sargent_-_Piano_Concerto_No._21_-_Part_5_-_2nd_Movement_-_Mozart_-_Hmv-db3101-2ea4608.flac';
+    const mozartFallbackUrl = 'https://upload.wikimedia.org/wikipedia/commons/d/dc/W._A._Mozart_-_Andante_from_Piano_Concerto_K_467_b._1-23_fading.ogg';
+    const recordedFireworkUrl = 'https://upload.wikimedia.org/wikipedia/commons/e/e9/Explosions-LS100152.ogg';
     let masterLevel = 0.74;
     let musicLevel = 0.22;
     let sfxLevel = 0.55;
@@ -549,6 +555,18 @@
       if (!AudioContextClass) return false;
       try {
         audioContext = new AudioContextClass();
+        mozartAudio = new Audio(mozartRecordingUrl);
+        mozartAudio.preload = 'none';
+        mozartAudio.loop = true;
+        mozartAudio.volume = clamp(masterLevel * musicLevel * 0.82, 0, 1);
+        mozartAudio.addEventListener('error', () => {
+          if (mozartAudio && mozartAudio.src !== mozartFallbackUrl) {
+            mozartAudio.src = mozartFallbackUrl;
+            if (isSoundEnabled) mozartAudio.play().catch(() => {});
+          }
+        }, { once: true });
+        recordedFireworkAudio = new Audio(recordedFireworkUrl);
+        recordedFireworkAudio.preload = 'auto';
         master = audioContext.createGain(); musicBus = audioContext.createGain(); fxBus = audioContext.createGain();
         master.gain.value = isSoundEnabled && !muted ? masterLevel : 0;
         musicBus.gain.value = musicLevel; fxBus.gain.value = sfxLevel;
@@ -632,9 +650,11 @@
       if (bus === 'master') {
         masterLevel = value;
         if (master && audioContext) master.gain.setTargetAtTime(isSoundEnabled && !muted ? value : 0, now, 0.12);
+        if (mozartAudio) mozartAudio.volume = clamp(masterLevel * musicLevel * 0.82, 0, 1);
       } else if (bus === 'music') {
         musicLevel = value;
         if (musicBus && audioContext) musicBus.gain.setTargetAtTime(value, now, 0.12);
+        if (mozartAudio) mozartAudio.volume = clamp(masterLevel * musicLevel * 0.82, 0, 1);
       } else {
         sfxLevel = value;
         if (fxBus && audioContext) fxBus.gain.setTargetAtTime(value, now, 0.12);
@@ -649,8 +669,15 @@
           const now = audioContext.currentTime;
           master.gain.cancelScheduledValues(now); master.gain.setTargetAtTime(on && !muted ? masterLevel : 0, now, 0.16);
           if (!on) window.setTimeout(() => { if (!isSoundEnabled) audioContext?.suspend().catch(() => {}); }, 450);
-          else this.setScene(sceneIndex);
+          else {
+            this.setScene(sceneIndex);
+            if (mozartAudio) {
+              mozartAudio.volume = clamp(masterLevel * musicLevel * 0.82, 0, 1);
+              mozartAudio.play().catch(() => {});
+            }
+          }
         }
+        if (!on) mozartAudio?.pause();
         return true;
       },
       setScene(index) {
@@ -670,6 +697,14 @@
       launch() { noise(0.026, 0.62, 520, 'lowpass'); tone(82, 0.74, { endFrequency: 248, volume: 0.038, type: 'sine' }); },
       explosion(crackle = false) {
         if (!isSoundEnabled || !ensure()) return;
+        const burstNow = performance.now();
+        if (!crackle && burstNow - lastRecordedBurstAt > 420 && recordedFireworkAudio) {
+          lastRecordedBurstAt = burstNow;
+          const clip = recordedFireworkAudio.cloneNode();
+          clip.volume = clamp(masterLevel * sfxLevel * 0.34, 0, 1);
+          clip.play().catch(() => {});
+          clip.addEventListener('ended', () => clip.remove(), { once: true });
+        }
         if (crackle) { noise(0.034, 0.075, 2200); tone(780 + random(0, 700), 0.11, { volume: 0.018, type: 'square', pan: random(-0.75, 0.75) }); return; }
         noise(0.065, 0.42, 720, 'lowpass');
         tone(54 + random(0, 12), 0.48, { endFrequency: 32, volume: 0.036, type: 'sine' });
@@ -679,10 +714,14 @@
       mute(on) {
         muted = on;
         if (master && audioContext) master.gain.setTargetAtTime(isSoundEnabled && !muted ? masterLevel : 0, audioContext.currentTime, 0.12);
+        if (mozartAudio) mozartAudio.volume = isSoundEnabled && !muted ? clamp(masterLevel * musicLevel * 0.82, 0, 1) : 0;
       },
       suspend() { if (audioContext?.state === 'running') audioContext.suspend().catch(() => {}); },
-      resume() { if (isSoundEnabled && audioContext?.state === 'suspended') audioContext.resume().catch(() => {}); },
-      close() { windSource?.stop(); audioContext?.close().catch(() => {}); audioContext = null; master = null; musicBus = null; fxBus = null; padOscillators = []; padGain = null; windSource = null; windGain = null; fxEcho = null; echoFeedback = null; echoGain = null; isSoundEnabled = false; },
+      resume() {
+        if (isSoundEnabled && audioContext?.state === 'suspended') audioContext.resume().catch(() => {});
+        if (isSoundEnabled && !muted && mozartAudio?.paused) mozartAudio.play().catch(() => {});
+      },
+      close() { mozartAudio?.pause(); recordedFireworkAudio = null; mozartAudio = null; windSource?.stop(); audioContext?.close().catch(() => {}); audioContext = null; master = null; musicBus = null; fxBus = null; padOscillators = []; padGain = null; windSource = null; windGain = null; fxEcho = null; echoFeedback = null; echoGain = null; isSoundEnabled = false; },
     };
   })();
 
